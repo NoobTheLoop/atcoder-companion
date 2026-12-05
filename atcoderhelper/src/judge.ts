@@ -3,7 +3,7 @@ export function normalize(
     str: string
 ) {
 
-    return str
+    return String(str ?? '')
 
     .replace(/\r/g,'')
 

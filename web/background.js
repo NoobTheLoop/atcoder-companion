@@ -1,34 +1,19 @@
+console.log('BACKGROUND STARTED');
 
-console.log(
-    'BACKGROUND STARTED'
-);
+chrome.action.onClicked.addListener(async (tab) => {
+    console.log('ICON CLICKED');
 
-chrome.action.onClicked.addListener(
-
-    async (tab)=>{
-
-        console.log(
-            'ICON CLICKED'
-        );
-
-        if(
-            !tab.id
-        ){
-
-            return;
-        }
-
-        await chrome.scripting.executeScript({
-
-            target:{
-
-                tabId:
-                    tab.id
-            },
-
-            files:[
-                'content.js'
-            ]
-        });
+    if (!tab.id || !tab.url || !tab.url.startsWith('https://atcoder.jp/')) {
+        console.log('Not an AtCoder tab; ignoring click.');
+        return;
     }
-);
+
+    try {
+        await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            files: ['content.js']
+        });
+    } catch (err) {
+        console.log('Failed to inject content script:', err);
+    }
+});

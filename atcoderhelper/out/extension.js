@@ -41,9 +41,83 @@ const cors = require("cors");
 const panel_1 = require("./panel");
 const fs = require('fs');
 const path = require('path');
+// =========================
+// PENDING SUBMIT QUEUE
+// =========================
 let latestSubmit = null;
+const sessions = new Map();
+function normalizeTaskUrl(rawUrl) {
+    try {
+        const parsed = new URL(rawUrl);
+        return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+    }
+    catch {
+        return rawUrl;
+    }
+}
+// Derive AtCoder's submit page URL from a task URL
+// e.g. https://atcoder.jp/contests/abc300/tasks/abc300_a
+//   -> https://atcoder.jp/contests/abc300/submit?taskScreenName=abc300_a
+function deriveSubmitUrl(taskUrl) {
+    try {
+        const u = new URL(taskUrl);
+        const m = u.pathname.match(/^\/contests\/([^/]+)\/tasks\/([^/]+)/);
+        if (m) {
+            return `${u.origin}/contests/${m[1]}/submit?taskScreenName=${m[2]}`;
+        }
+    }
+    catch {
+        // ignore
+    }
+    return '';
+}
+function urlsMatchTarget(requestUrl, targetUrl) {
+    if (!requestUrl) {
+        return false;
+    }
+    let reqParsed;
+    try {
+        reqParsed = new URL(requestUrl);
+    }
+    catch {
+        return false;
+    }
+    // Only /submit pages should consume queued submissions so open /tasks tabs don't steal them
+    if (!reqParsed.pathname.includes('/submit')) {
+        return false;
+    }
+    if (!targetUrl) {
+        return true;
+    }
+    const reqNorm = normalizeTaskUrl(requestUrl);
+    const targetNorm = normalizeTaskUrl(targetUrl);
+    if (reqNorm === targetNorm) {
+        return true;
+    }
+    try {
+        const targetPath = new URL(targetUrl).pathname;
+        const reqContest = reqParsed.pathname.match(/^\/contests\/([^/]+)/);
+        const targetContest = targetPath.match(/^\/contests\/([^/]+)/);
+        if (reqContest &&
+            targetContest &&
+            reqContest[1] === targetContest[1]) {
+            return true;
+        }
+    }
+    catch {
+        return false;
+    }
+    return false;
+}
 function activate(context) {
     console.log('AtCoder Helper Active');
+    context.subscriptions.push(vscode.window.registerWebviewViewProvider(panel_1.TestcaseSidebarProvider.viewType, panel_1.testcaseSidebar, {
+        webviewOptions: {
+            retainContextWhenHidden: true
+        }
+    }), vscode.commands.registerCommand('atcoderhelper.openTestcases', () => {
+        vscode.commands.executeCommand('atcoderhelper.testcasesView.focus');
+    }));
     const app = express();
     app.use(cors());
     app.use(express.json());
@@ -54,34 +128,55 @@ function activate(context) {
         res.send('AtCoder Helper Running');
     });
     // =========================
-    // RECEIVE SUBMIT
+    // RECEIVE SUBMIT FROM VSCODE SIDEBAR
+    // (queues code + opens submit URL in browser)
     // =========================
-    app.post('/submit', (req, res) => {
+    app.post('/submit', async (req, res) => {
         latestSubmit =
             req.body;
         console.log('SUBMIT RECEIVED');
-        console.log(latestSubmit);
+        // Auto-open the submit page in the browser if we have a URL
+        const submitUrl = latestSubmit?.submitUrl ||
+            (latestSubmit?.url ? deriveSubmitUrl(latestSubmit.url) : '');
+        if (submitUrl) {
+            await vscode.env.openExternal(vscode.Uri.parse(submitUrl));
+        }
         res.json({
             success: true
         });
     });
     // =========================
-    // BROWSER FETCHES SUBMIT
+    // BROWSER POLLS FOR PENDING SUBMISSION
     // =========================
     app.get('/submit', (req, res) => {
         if (latestSubmit) {
-            res.json(latestSubmit);
-            latestSubmit =
-                null;
+            const reqUrl = typeof req.query.url === 'string'
+                ? req.query.url
+                : '';
+            if (urlsMatchTarget(reqUrl, latestSubmit.url || '')) {
+                res.json(latestSubmit);
+                latestSubmit =
+                    null;
+                return;
+            }
         }
-        else {
-            res.json({
-                type: 'none'
-            });
-        }
+        res.json({
+            type: 'none'
+        });
     });
     // =========================
-    // RECEIVE PROBLEM
+    // BROWSER SENDS SESSION LIST
+    // =========================
+    app.get('/sessions', (req, res) => {
+        const list = Array.from(sessions.values()).map((s) => ({
+            title: s.title,
+            url: s.url,
+            sampleCount: s.samples.length
+        }));
+        res.json(list);
+    });
+    // =========================
+    // RECEIVE PROBLEM FROM BROWSER
     // =========================
     app.post('/', async (req, res) => {
         try {
@@ -101,7 +196,10 @@ function activate(context) {
             const folder = workspaceFolders[0]
                 .uri.fsPath;
             // SAFE FILE NAME
-            const safeTitle = data.title.replace(/[<>:"/\\\\|?*]/g, '_');
+            const rawTitle = typeof data.title === 'string' && data.title.trim()
+                ? data.title.trim()
+                : 'problem';
+            const safeTitle = rawTitle.replace(/[<>:"/\\\\|?*]/g, '_');
             const safeCppName = safeTitle
                 .replace(/\s+/g, '_');
             const cpp = path.join(folder, safeCppName + '.cpp');
@@ -118,8 +216,43 @@ using namespace std;
                 const doc = await vscode.workspace.openTextDocument(cpp);
                 await vscode.window.showTextDocument(doc);
             }
-            // OPEN TESTCASE PANEL
-            (0, panel_1.openTestcasePanel)(data.samples);
+            // =========================
+            // SESSION: check if we already have one for this problem
+            // If yes, restore its testcases; if no, create new session
+            // =========================
+            const normUrl = normalizeTaskUrl(data.url || '');
+            const submitUrl = deriveSubmitUrl(data.url || '');
+            let sessionSamples = data.samples || [];
+            if (normUrl && sessions.has(normUrl)) {
+                // Existing session - restore saved testcases
+                const existing = sessions.get(normUrl);
+                sessionSamples = existing.samples;
+                existing.cppPath = cpp; // update cpp path in case folder changed
+                console.log('RESTORING SESSION for', rawTitle, 'with', sessionSamples.length, 'testcases');
+            }
+            else if (normUrl) {
+                // New session
+                sessions.set(normUrl, {
+                    title: rawTitle,
+                    url: data.url,
+                    cppPath: cpp,
+                    samples: sessionSamples,
+                    submitUrl
+                });
+                console.log('NEW SESSION for', rawTitle);
+            }
+            // OPEN SIDEBAR
+            (0, panel_1.openTestcasePanel)(sessionSamples, {
+                title: rawTitle,
+                url: data.url,
+                cppPath: cpp,
+                submitUrl,
+                onSamplesChanged: (updated) => {
+                    if (normUrl && sessions.has(normUrl)) {
+                        sessions.get(normUrl).samples = updated;
+                    }
+                }
+            });
             res.json({
                 success: true
             });

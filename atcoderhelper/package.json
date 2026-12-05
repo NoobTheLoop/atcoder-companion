@@ -14,10 +14,28 @@
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "atcoderhelper-sidebar",
+          "title": "AtCoder Companion",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "atcoderhelper-sidebar": [
+        {
+          "type": "webview",
+          "id": "atcoderhelper.testcasesView",
+          "name": "Testcases"
+        }
+      ]
+    },
     "commands": [
       {
-        "command": "atcoderhelper.helloWorld",
-        "title": "Hello World"
+        "command": "atcoderhelper.openTestcases",
+        "title": "AtCoder Companion: Open Testcases Sidebar"
       }
     ]
   },

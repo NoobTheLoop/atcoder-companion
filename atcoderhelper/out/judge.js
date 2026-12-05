@@ -3,7 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.normalize = normalize;
 exports.judge = judge;
 function normalize(str) {
-    return str
+    return String(str ?? '')
         .replace(/\r/g, '')
         .trim()
         .split(/\n+/)
