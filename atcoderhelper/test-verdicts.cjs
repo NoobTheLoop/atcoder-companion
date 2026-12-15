@@ -41,7 +41,7 @@ async function run() {
             URL,
             chrome: {
                 action: { onClicked: { addListener() {} } },
-                runtime: { onMessage: { addListener(handler) { onMessage = handler; } } }
+                runtime: { id: 'local', onMessage: { addListener(handler) { onMessage = handler; } } }
             },
             AbortSignal,
             fetch: async (endpoint, options) => {
@@ -69,7 +69,7 @@ async function run() {
             chrome: { runtime: {
                 getURL: name => name,
                 sendMessage: data => new Promise(resolve => {
-                    assert.equal(onMessage(data, { url: context.location.href }, resolve), true);
+                    assert.equal(onMessage(data, { id: 'local', url: context.location.href }, resolve), true);
                 })
             } }
         });

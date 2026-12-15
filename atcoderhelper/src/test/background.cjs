@@ -67,7 +67,7 @@ function setup(t) {
         pages, reads, events, tracker, closed: () => closed,
         report: (status, id) => new Promise(resolve => {
             const message = { type: 'companionVerdict', token, url, status, id, before: 100, sent };
-            assert.equal(onMessage(message, { url: page }, resolve), true);
+            assert.equal(onMessage(message, { id: 'local', url: page }, resolve), true);
         }),
         async tick() {
             const pair = [...queue].sort((a,b) => a[1].at - b[1].at)[0];
@@ -127,4 +127,62 @@ test('no match ends the attempt and frees Submit', async t => {
     for (let i = 0; i < 8; i++) { s.pages.push([]); await s.tick(); }
     assert.equal(s.tracker.get(url).pending, false);
     assert.equal(s.tracker.get(url).status, 'unknown');
+});
+
+function importBridge(reply = () => ({ ok: true, status: 200, json: async () => ({ success: true }) })) {
+    let onMessage;
+    const calls = [];
+    const chrome = {
+        action: { onClicked: { addListener() {} } },
+        runtime: { id: 'local', onMessage: { addListener(fn) { onMessage = fn; } } }
+    };
+    vm.runInNewContext(script('background.js'), {
+        chrome, URL, AbortSignal,
+        fetch: async (address, options) => {
+            calls.push({ address, body: JSON.parse(options.body) });
+            return reply(address);
+        }
+    });
+    const send = (message, sender) => new Promise(resolve => {
+        // Extension messaging serializes replies; this also drops the vm realm's prototypes.
+        const pending = onMessage(message, { id: 'local', tab: { id: 1 }, ...sender },
+            reply => resolve(JSON.parse(JSON.stringify(reply))));
+        if (pending !== true) { resolve('ignored'); }
+    });
+    return { calls, send };
+}
+
+test('imports go through the worker to fixed endpoints, with the sender page as the URL', async () => {
+    const b = importBridge();
+    const page = url + '?lang=en';
+    const samples = [{ input: '1\n', output: '2\n' }];
+    assert.deepEqual(await b.send({ type: 'companionImport', url: 'https://evil.example/', endpoint: 'verdict',
+        title: 'A - Demo', samples, schedule: undefined }, { url: page }), { ok: true });
+    const overview = 'https://atcoder.jp' + contest;
+    const schedule = { start: 1, end: 2 };
+    assert.deepEqual(await b.send({ type: 'companionContest', schedule }, { url: overview }), { ok: true });
+    assert.deepEqual(b.calls, [
+        { address: 'http://localhost:10043/', body: { url: page, title: 'A - Demo', samples } },
+        { address: 'http://localhost:10043/contest', body: { url: overview, schedule } }
+    ]);
+});
+
+test('the worker ignores imports from other senders and pages', async () => {
+    const b = importBridge();
+    const message = { type: 'companionImport', title: 'A', samples: [] };
+    assert.equal(await b.send(message, { url: 'https://evil.example/contests/abc488/tasks/abc488_a' }), 'ignored');
+    assert.equal(await b.send(message, { url, id: 'another-extension' }), 'ignored');
+    assert.equal(await b.send(message, { url: 'https://atcoder.jp' + contest + '/submissions/me' }), 'ignored');
+    assert.equal(await b.send({ type: 'companionContest', schedule: {} }, { url }), 'ignored');
+    assert.deepEqual(b.calls, []);
+});
+
+test('import failures come back with a message to show', async () => {
+    const rejected = importBridge(() => ({ ok: false, status: 400, json: async () => ({ error: 'Open a folder first' }) }));
+    assert.deepEqual(await rejected.send({ type: 'companionImport', title: 'A', samples: [] }, { url }),
+        { ok: false, error: 'Open a folder first' });
+    const offline = importBridge(() => { throw new TypeError('Failed to fetch'); });
+    const result = await offline.send({ type: 'companionImport', title: 'A', samples: [] }, { url });
+    assert.equal(result.ok, false);
+    assert.match(result.error, /VS Code/);
 });

@@ -61,7 +61,8 @@ Clicking the icon on a contest overview or task list starts the [contest timer](
 New files use the contest ID and displayed task index, such as `ABC 534 A.cpp`, `ARC 001 B.cpp`, `AGC 042 F.cpp` or `AHC 029 A.cpp`. The displayed index takes priority over the URL suffix. Saved cases are linked to the task URL.
 
 - **Switch tasks** by selecting a linked `.cpp` tab. The sidebar loads its saved cases and clears temporary run results. Non-C++ tabs leave the sidebar unchanged.
-- **Resume later** by reopening the same workspace. Reimporting a task keeps your edited, added and deleted cases, even if you removed every case.
+- **Resume later** by reopening the same workspace. Reimporting a task refreshes its samples from AtCoder unless you edited, added or deleted cases. Your changes are kept, even if you removed every case.
+- **Start over** with **… → Reset Samples from AtCoder** in the Testcases sidebar. It replaces your cases with the latest imported samples after you confirm.
 - **Migrate an older filename** by reimporting its task. If the target name is occupied or multiple tasks share the source, Companion keeps the existing link.
 - **Work on an unlinked file** with temporary cases. Submit stays disabled until the file has a unique task link.
 
@@ -177,7 +178,8 @@ Tracking starts with new submissions made through Companion. Use **My submission
 
 | Symptom | What to do |
 | --- | --- |
-| Clicking the browser icon does nothing | Open a solutions folder in VS Code. Check that only one Companion workspace is listening on `localhost:10043`. Reload the browser extension, refresh the task page and try again. |
+| Clicking the browser icon does nothing | Open a solutions folder in VS Code. Reload the browser extension, refresh the task page and try again. If the import fails, the page shows the reason. |
+| Imports go to another VS Code window | Only one window receives imports. The **AtCoder** status bar item shows a crossed plug while another window holds `localhost:10043`. This window takes over within a few seconds after that one closes. |
 | The sidebar is missing | Open the Command Palette and run **AtCoder Companion: Open Testcases Sidebar**. |
 | The compiler cannot be found | Run **AtCoder Companion: Choose C++ Compiler** and select a GCC-compatible executable. |
 | Submit is disabled | Select a uniquely linked solution and check whether that task already has a pending submission. To give up on a pending one, click **Cancel tracking**. If you may already have clicked Submit on AtCoder, check **My Submissions** first. |
@@ -189,7 +191,7 @@ Exiting the browser, restarting VS Code or reloading the extension can interrupt
 
 ## Development
 
-The [VS Code entry point](atcoderhelper/src/extension.ts) runs a local HTTP server on `localhost:10043`. The [browser worker](web/background.js) coordinates task imports and submission updates. The [background reader](web/tracking.js) uses the same [result parser](web/verdict.js) as the visible tab.
+The [VS Code entry point](atcoderhelper/src/extension.ts) runs a [local HTTP server](atcoderhelper/src/server.ts) on `localhost:10043`. It answers only requests from a `chrome-extension://` origin addressed to `localhost:10043`. Web pages never call it. The [browser worker](web/background.js) sends task imports and submission updates to it. The [background reader](web/tracking.js) uses the same [result parser](web/verdict.js) as the visible tab.
 
 Run these checks from `atcoderhelper/` after `npm ci`. The local build tests require `g++`. These checks use fixtures and do not submit solutions.
 
@@ -201,4 +203,4 @@ node --test src/test/background.cjs
 node node_modules/mocha/bin/mocha.js --ui tdd "out/test/*.test.js" --exclude "out/test/extension.test.js"
 ```
 
-Open [submit-form.html](atcoderhelper/src/test/submit-form.html) locally in Brave, Chrome or Edge to check that the form is filled, never submitted automatically, and that edits before a manual click are detected. For interactive development, open `atcoderhelper/` in VS Code and press **F5** to launch an Extension Development Host. Close other Companion workspaces first to free the local port.
+Open [samples.html](atcoderhelper/src/test/samples.html) to check sample parsing for both AtCoder statement layouts in English and Japanese. Open [submit-form.html](atcoderhelper/src/test/submit-form.html) locally in Brave, Chrome or Edge to check that the form is filled, never submitted automatically, and that edits before a manual click are detected. For interactive development, open `atcoderhelper/` in VS Code and press **F5** to launch an Extension Development Host. Close other Companion workspaces first to free the local port.

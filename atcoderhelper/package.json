@@ -10,7 +10,7 @@
     "Other"
   ],
   "activationEvents": [
-    "*"
+    "onStartupFinished"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -53,6 +53,11 @@
           "command": "atcoderhelper.clearBuildCache",
           "when": "view == atcoderhelper.testcasesView",
           "group": "build@1"
+        },
+        {
+          "command": "atcoderhelper.resetSamples",
+          "when": "view == atcoderhelper.testcasesView",
+          "group": "samples@0"
         },
         {
           "command": "atcoderhelper.chooseCppTemplate",
@@ -106,6 +111,11 @@
         "category": "AtCoder Companion",
         "title": "Open Extension Settings",
         "icon": "$(gear)"
+      },
+      {
+        "command": "atcoderhelper.resetSamples",
+        "category": "AtCoder Companion",
+        "title": "Reset Samples from AtCoder"
       },
       {
         "command": "atcoderhelper.openTestcases",
@@ -195,7 +205,6 @@
     "test": "vscode-test"
   },
   "devDependencies": {
-    "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/mocha": "^10.0.10",
     "@types/node": "^22.19.19",
@@ -207,7 +216,6 @@
     "typescript-eslint": "^8.56.1"
   },
   "dependencies": {
-    "cors": "^2.8.6",
     "express": "^5.2.1"
   }
 }
