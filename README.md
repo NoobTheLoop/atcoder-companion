@@ -189,7 +189,7 @@ Exiting the browser, restarting VS Code or reloading the extension can interrupt
 
 ## Development
 
-The [VS Code entry point](atcoderhelper/src/extension.ts) runs a local HTTP server on `localhost:10043`. The [browser worker](web/background.js) coordinates task imports and submission updates. The [background reader](web/tracking.js) uses the same [result parser](web/verdict.js) as the visible tab. The [interview guide](INTERVIEW_GUIDE.md) explains the design, trade-offs and failure cases.
+The [VS Code entry point](atcoderhelper/src/extension.ts) runs a local HTTP server on `localhost:10043`. The [browser worker](web/background.js) coordinates task imports and submission updates. The [background reader](web/tracking.js) uses the same [result parser](web/verdict.js) as the visible tab.
 
 Run these checks from `atcoderhelper/` after `npm ci`. The local build tests require `g++`. These checks use fixtures and do not submit solutions.
 
