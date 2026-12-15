@@ -1,6 +1,11 @@
+import { analyticsScript } from './analytics';
+import { stressScript } from './stress';
 export const script = `
 (function () {
     const vscode = acquireVsCodeApi();
+    function send(message) {
+        vscode.postMessage({ ...message, revision: document.body.dataset.revision, problemUrl: document.body.dataset.problemUrl });
+    }
 
     const casesList = document.getElementById('casesList');
     const emptyState = document.getElementById('emptyState');
@@ -9,10 +14,27 @@ export const script = `
     const runAllBtn = document.getElementById('runAllBtn');
     const submitBtn = document.getElementById('submitBtn');
     const toggleAllBtn = document.getElementById('toggleAllBtn');
-    const toggleAllLabel = document.getElementById('toggleAllLabel');
     const openProblemBtn = document.getElementById('openProblemBtn');
-    const progressTrack = document.getElementById('progressTrack');
-    const progressFill = document.getElementById('progressFill');
+    const limitBtn = document.getElementById('limitBtn');
+    const contestClock = document.getElementById('contestClock');
+    contestClock.addEventListener('click', () => send({ type: 'timer_menu' }));
+    let timeLimitMs = Number(limitBtn.dataset.ms);
+    limitBtn.addEventListener('click', () => send({ type: 'edit_limit' }));
+    const segments = document.getElementById('segments');
+    let batching = false;
+    let stopping = false;
+    let progress = '';
+    let runId = 0;
+    const STOP_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg>';
+
+    ${stressScript}
+
+    function requestStop() {
+        if (stopping || (!stressRunning && !pendingRuns.size)) return;
+        stopping = true;
+        updateSummary();
+        send({ type: 'stop', runId });
+    }
     const toastEl = document.getElementById('toast');
 
     const summaryTotalEl = document.getElementById('summaryTotal');
@@ -22,26 +44,30 @@ export const script = `
 
     const PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>';
     const SPINNER_ICON = '<svg class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>';
-    const CHEVRON_ICON = '<svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>';
-    const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>';
-    const COPY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
-
     let nextIndex = casesList.querySelectorAll('.card').length;
     let toastTimer = null;
     const pendingRuns = new Map();
 
-    function showToast(text, kind) {
+    function showToast(text, kind, undo) {
         if (!toastEl) {
             return;
         }
-        toastEl.textContent = text;
+        toastEl.querySelector('span').textContent = text;
+        const button = toastEl.querySelector('button');
+        button.hidden = !undo;
+        button.onclick = undo ? () => {
+            undo();
+            toastEl.classList.remove('show');
+            button.onclick = null;
+        } : null;
         toastEl.className = 'toast show' + (kind ? ' toast-' + kind : '');
         if (toastTimer) {
             clearTimeout(toastTimer);
         }
         toastTimer = setTimeout(() => {
             toastEl.classList.remove('show');
-        }, 2400);
+            button.onclick = null;
+        }, undo ? 6000 : 2400);
     }
 
     function updateSummary() {
@@ -49,13 +75,25 @@ export const script = `
         let ac = 0;
         let fail = 0;
         let pending = 0;
+        let cancelled = 0;
         let openCount = 0;
+        segments.replaceChildren();
+        const busy = stressRunning || batching || pendingRuns.size > 0;
+        stressControls(busy);
 
         cards.forEach((card) => {
             const status = card.getAttribute('data-status') || 'waiting';
+            const segment = document.createElement('i');
+            segment.dataset.status = status;
+            segments.appendChild(segment);
+            card.querySelector('.case-toggle').setAttribute('aria-expanded', String(card.classList.contains('open')));
+            card.querySelector('.btn-run-case').disabled = busy;
+            card.querySelector('.btn-delete-case').disabled = status === 'running';
             if (status === 'ac') {
                 ac++;
-            } else if (status === 'wa' || status === 'tle' || status === 'ce' || status === 're') {
+            } else if (status === 'cancelled') {
+                cancelled++;
+            } else if (['wa', 'tle', 'ole', 'ce', 're'].includes(status)) {
                 fail++;
             } else {
                 pending++;
@@ -69,6 +107,8 @@ export const script = `
         summaryAcEl.textContent = String(ac);
         summaryFailEl.textContent = String(fail);
         summaryPendingEl.textContent = String(pending);
+        document.getElementById('summaryCancelled').hidden = cancelled === 0;
+        document.getElementById('cancelledCount').textContent = String(cancelled);
 
         if (cards.length === 0) {
             emptyState.classList.add('visible');
@@ -76,11 +116,22 @@ export const script = `
             emptyState.classList.remove('visible');
         }
 
-        if (toggleAllLabel) {
-            toggleAllLabel.textContent = (cards.length > 0 && openCount === cards.length) ? 'Collapse All' : 'Expand All';
-        }
+        const expanded = openCount === cards.length;
+        toggleAllBtn.title = expanded ? 'Collapse all' : 'Expand all';
+        toggleAllBtn.setAttribute('aria-label', toggleAllBtn.title);
+        toggleAllBtn.classList.toggle('expanded', expanded);
+        document.getElementById('tools').hidden = !cards.length;
+        limitBtn.disabled = busy;
+        runAllBtn.disabled = stopping || (!busy && !cards.length);
+        runAllBtn.classList.toggle('stop', busy);
+        runAllBtn.title = busy ? 'Stop execution (Ctrl+Alt+.)' : 'Run all test cases';
+        runAllBtn.innerHTML = stopping ? SPINNER_ICON + '<span>Stopping...</span>'
+            : busy ? STOP_ICON + '<span>Stop' + progress + '</span>' : PLAY_ICON + '<span>Run All</span>';
 
-        // Persist current testcases to session
+    }
+
+    function syncSamples() {
+        const cards = casesList.querySelectorAll('.card');
         const snapshot = [];
         cards.forEach((card) => {
             const idx = card.getAttribute('data-index');
@@ -91,7 +142,7 @@ export const script = `
                 output: exp ? exp.value : ''
             });
         });
-        vscode.postMessage({ type: 'samples_updated', samples: snapshot });
+        send({ type: 'samples_updated', samples: snapshot });
     }
 
     function refreshNumbers() {
@@ -99,10 +150,11 @@ export const script = `
         cards.forEach((card, pos) => {
             const title = card.querySelector('.card-title');
             if (title) {
-                title.textContent = 'TC ' + (pos + 1);
+                title.textContent = 'Case ' + (pos + 1);
             }
         });
         updateSummary();
+        syncSamples();
     }
 
     function setCardState(index, opts) {
@@ -112,7 +164,6 @@ export const script = `
         }
         const mini = document.getElementById('miniVerdict' + index);
         const verdictText = document.getElementById('verdictText' + index);
-        const verdictMeta = document.getElementById('verdictMeta' + index);
         const timeBadge = document.getElementById('timeBadge' + index);
         const runBtn = document.getElementById('runBtn' + index);
         const errorBox = document.getElementById('errorBox' + index);
@@ -120,6 +171,9 @@ export const script = `
         const errorPre = document.getElementById('errorPre' + index);
 
         card.setAttribute('data-status', opts.status);
+        card.querySelectorAll('textarea:not([id^="actual"])').forEach(el => {
+            el.readOnly = Boolean(opts.running);
+        });
 
         if (mini) {
             mini.textContent = opts.badge;
@@ -127,9 +181,7 @@ export const script = `
         if (verdictText) {
             verdictText.textContent = opts.verdict;
         }
-        if (verdictMeta) {
-            verdictMeta.textContent = opts.durationText || '';
-        }
+
         if (timeBadge) {
             if (opts.durationText) {
                 timeBadge.textContent = opts.durationText;
@@ -163,68 +215,16 @@ export const script = `
     }
 
     function createCardElement(index) {
-        const card = document.createElement('div');
-        card.className = 'card open';
-        card.setAttribute('data-index', String(index));
-        card.setAttribute('data-status', 'waiting');
-
-        card.innerHTML =
-            '<div class="card-header">' +
-                '<div class="card-title-group">' +
-                    CHEVRON_ICON +
-                    '<h2 class="card-title">TC ' + (casesList.querySelectorAll('.card').length + 1) + '</h2>' +
-                '</div>' +
-                '<div class="card-controls">' +
-                    '<span class="time-badge" id="timeBadge' + index + '"></span>' +
-                    '<span class="status-badge" id="miniVerdict' + index + '">Wait</span>' +
-                    '<button type="button" class="btn-run-case" id="runBtn' + index + '" title="Run testcase">' +
-                        PLAY_ICON +
-                    '</button>' +
-                    '<button type="button" class="btn-delete-case" id="deleteBtn' + index + '" title="Delete testcase" aria-label="Delete testcase">' +
-                        TRASH_ICON +
-                    '</button>' +
-                '</div>' +
-            '</div>' +
-            '<div class="card-body">' +
-                '<div class="io-block">' +
-                    '<div class="io-header">' +
-                        '<span class="io-label">Input</span>' +
-                        '<button type="button" class="copy-btn" data-copy-target="input' + index + '">' +
-                            COPY_ICON + '<span>Copy</span>' +
-                        '</button>' +
-                    '</div>' +
-                    '<textarea id="input' + index + '" spellcheck="false" placeholder="Enter sample input..."></textarea>' +
-                '</div>' +
-                '<div class="io-grid">' +
-                    '<div class="io-block">' +
-                        '<div class="io-header">' +
-                            '<span class="io-label">Expected Output</span>' +
-                            '<button type="button" class="copy-btn" data-copy-target="expected' + index + '">' +
-                                COPY_ICON + '<span>Copy</span>' +
-                            '</button>' +
-                        '</div>' +
-                        '<textarea id="expected' + index + '" spellcheck="false" placeholder="Enter expected output..."></textarea>' +
-                    '</div>' +
-                    '<div class="io-block">' +
-                        '<div class="io-header">' +
-                            '<span class="io-label">Your Output</span>' +
-                            '<button type="button" class="copy-btn" data-copy-target="actual' + index + '">' +
-                                COPY_ICON + '<span>Copy</span>' +
-                            '</button>' +
-                        '</div>' +
-                        '<textarea class="actual-box" id="actual' + index + '" readonly spellcheck="false" placeholder="Run testcase to see output..."></textarea>' +
-                    '</div>' +
-                '</div>' +
-                '<div class="error-box" id="errorBox' + index + '">' +
-                    '<div class="error-title" id="errorTitle' + index + '">Diagnostics</div>' +
-                    '<pre class="error-pre" id="errorPre' + index + '"></pre>' +
-                '</div>' +
-                '<div class="verdict-banner" id="verdict' + index + '">' +
-                    '<span class="verdict-text" id="verdictText' + index + '">Waiting to run</span>' +
-                    '<span class="verdict-meta" id="verdictMeta' + index + '"></span>' +
-                '</div>' +
-            '</div>';
-
+        const template = document.getElementById('caseTemplate');
+        const card = template.content.firstElementChild.cloneNode(true);
+        for (const el of [card, ...card.querySelectorAll('*')]) {
+            for (const attr of el.attributes) {
+                if (attr.value.includes('__INDEX__')) {
+                    attr.value = attr.value.replaceAll('__INDEX__', String(index));
+                }
+            }
+        }
+        card.classList.add('open');
         return card;
     }
 
@@ -239,7 +239,31 @@ export const script = `
         }
     }
 
-    function runSingle(index, skipCompile) {
+    function resetDebug(index) {
+        const panel = document.getElementById('debug' + index);
+        panel.hidden = true;
+        panel.querySelector('pre').replaceChildren();
+        panel.querySelector('pre').hidden = false;
+        panel.querySelector('.debug-toggle').setAttribute('aria-expanded', 'true');
+        panel.querySelector('.debug-limit').hidden = true;
+    }
+
+    function appendDebug(index, message) {
+        const panel = document.getElementById('debug' + index);
+        if (!panel || !pendingRuns.has(index)) return;
+        const log = panel.querySelector('pre');
+        if (panel.hidden) {
+            panel.hidden = false;
+            panel.closest('.card').classList.add('open');
+            updateSummary();
+        }
+        const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 6;
+        log.append(document.createTextNode(message.text));
+        if (message.truncated) panel.querySelector('.debug-limit').hidden = false;
+        if (follow) log.scrollTop = log.scrollHeight;
+    }
+
+    function runSingle(index, limit = timeLimitMs, batchId) {
         return new Promise((resolve) => {
             const inputBox = document.getElementById('input' + index);
             const expectedBox = document.getElementById('expected' + index);
@@ -256,21 +280,23 @@ export const script = `
                 existingResolver('cancelled');
             }
 
+            resetDebug(index);
+            actualBox.value = '';
+            runId++;
+            pendingRuns.set(index, resolve);
             setCardState(index, {
                 status: 'running',
-                badge: 'Running…',
-                verdict: skipCompile ? 'Executing…' : 'Compiling & executing…',
+                badge: 'Running',
+                verdict: 'Preparing & executing...',
                 running: true
             });
 
-            pendingRuns.set(index, resolve);
-
-            vscode.postMessage({
-                type: 'run',
+            send({
+                type: 'run', runId, batchId,
                 input: inputBox.value,
                 expected: expectedBox.value,
                 index: index,
-                skipCompile: Boolean(skipCompile)
+                timeLimitMs: limit
             });
         });
     }
@@ -282,12 +308,10 @@ export const script = `
             return;
         }
 
-        runAllBtn.disabled = true;
-        runAllBtn.innerHTML = SPINNER_ICON + '<span>Running…</span>';
-        progressTrack.classList.add('active');
-        progressFill.style.width = '4%';
+        batching = true;
 
-        let compiled = false;
+        const batchLimit = timeLimitMs;
+        const batchId = runId + 1;
 
         for (let i = 0; i < cards.length; i++) {
             const idxAttr = cards[i].getAttribute('data-index');
@@ -298,24 +322,34 @@ export const script = `
             if (!document.body.contains(cards[i])) {
                 continue;
             }
-            const outcome = await runSingle(idx, compiled);
+            progress = ' ' + (i + 1) + '/' + cards.length;
+            const outcome = await runSingle(idx, batchLimit, batchId);
+            if (stopping || outcome === 'cancelled') break;
             if (outcome === 'compile_error') {
                 showToast('Compilation error', 'error');
                 break;
             }
-            if (outcome !== 'cancelled' && outcome !== 'skipped') {
-                compiled = true;
-            }
-            const pct = Math.round(((i + 1) / cards.length) * 100);
-            progressFill.style.width = pct + '%';
         }
 
-        runAllBtn.disabled = false;
-        runAllBtn.innerHTML = PLAY_ICON + '<span>Run All</span>';
-        setTimeout(() => {
-            progressTrack.classList.remove('active');
-            progressFill.style.width = '0%';
-        }, 650);
+        progress = '';
+        stopping = false;
+        batching = false;
+        updateSummary();
+    }
+
+    function difference(index, actual) {
+        const expected = document.getElementById('expected' + index)?.value || '';
+        const lines = text => text.split(/\\n/).map(line => line.trim().replace(/\\s+/g, ' ')).filter(Boolean);
+        const left = lines(expected);
+        const right = lines(actual);
+        if (!right.length) return 'No output received';
+        if (!left.length) return 'Expected empty output';
+        for (let i = 0; i < Math.max(left.length, right.length); i++) {
+            if (left[i] !== right[i]) {
+                return 'First mismatch on non-empty line ' + (i + 1);
+            }
+        }
+        return 'Output differs from expected';
     }
 
     function copyText(text) {
@@ -336,21 +370,174 @@ export const script = `
         temp.remove();
     }
 
+    const official = document.getElementById('official');
+    const link = document.getElementById('officialLink');
+    const labels = {
+        queued: 'Opening browser', preparing: 'Preparing submission',
+        waiting: 'Waiting for AtCoder to enable Submit', confirming: 'Confirming submission', WJ: 'Waiting for judge', WR: 'Waiting for rejudge',
+        AC: 'Accepted', WA: 'Wrong answer', RE: 'Runtime error', CE: 'Compilation error',
+        TLE: 'Time limit exceeded', MLE: 'Memory limit exceeded', OLE: 'Output limit exceeded',
+        IE: 'Internal error', CLE: 'Code length exceeded', PE: 'Presentation error',
+        QLE: 'Query limit exceeded', FAIL: 'Judge failure'
+    };
+    const notices = {
+        unclaimed: 'Check that the browser extension is updated and you are signed in.',
+        blocked: 'Check the AtCoder form and your sign-in before trying again.',
+        unknown: 'Check My Submissions before trying again.',
+        timeout: 'Tracking stopped. Check AtCoder for the latest result.'
+    };
+    let tracking = false;
+    let details = '';
+    link.addEventListener('click', () => send({ type: 'open_url', url: details }));
+
+    function displayVerdict(value) {
+        if (!value) return;
+        tracking = value.pending;
+        submitBtn.disabled = tracking;
+        official.hidden = false;
+        const status = value.status;
+        const notice = notices[status];
+        const progress = status.includes('/');
+        official.dataset.tone = tracking ? 'pending' : notice ? 'notice' : status === 'AC' ? 'pass' : 'fail';
+        details = value.link;
+        link.firstChild.textContent = value.id ? '#' + value.id + ' ' : 'View ';
+        link.title = value.id ? 'Open submission on AtCoder' : 'Open My Submissions';
+        document.getElementById('officialMark').textContent = tracking ? '' : notice ? '?' : status;
+        document.getElementById('officialStatus').textContent = notice ? 'Result unconfirmed'
+            : progress ? 'Judging' : labels[status] || status;
+        document.getElementById('officialProgress').textContent = progress ? status : '';
+        const note = document.getElementById('officialNote');
+        const recover = value.id && (tracking || notice);
+        note.textContent = recover ? 'Open #' + value.id + ' to refresh the verdict from AtCoder.'
+            : notice || [value.time, value.memory].filter(Boolean).join('  /  ');
+        note.hidden = !note.textContent;
+    }
+
+    const historyPanel = document.getElementById('history');
+    const historyList = document.getElementById('historyList');
+    const historyTask = document.getElementById('historyTask');
+    const historyAll = document.getElementById('historyAll');
+    const historyEmpty = document.getElementById('historyEmpty');
+    const contestHistory = document.getElementById('contestHistory');
+    const dateFormat = new Intl.DateTimeFormat(undefined, {
+        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+    });
+    let submissions = [];
+    let currentTask = '';
+    let workspaceScope = !document.body.dataset.problemUrl;
+
+    ${analyticsScript}
+
+    function renderHistory() {
+        const scope = workspaceScope ? submissions : submissions.filter(row => row.task === currentTask);
+        const stats = report?.[workspaceScope ? 'workspace' : 'problem'][period.value];
+        const ranged = stats ? scope.filter(row => row.recordedAt >= stats.from && row.recordedAt <= stats.now) : scope;
+        if (!ranged.some(row => row.group === filter)) filter = '';
+        const rows = filter ? ranged.filter(row => row.group === filter) : ranged;
+        historyPanel.hidden = !currentTask && !submissions.length;
+        historyTask.parentElement.hidden = !currentTask;
+        contestHistory.hidden = workspaceScope || !currentTask;
+        historyTask.setAttribute('aria-pressed', String(!workspaceScope));
+        historyAll.setAttribute('aria-pressed', String(workspaceScope));
+        document.getElementById('historyCount').textContent = rows.length;
+        if (!historyPanel.open) return;
+        statsPanel.hidden = !stats || !scope.length;
+        if (!statsPanel.hidden) drawStats(stats);
+        historyEmpty.hidden = rows.length > 0;
+        historyEmpty.textContent = scope.length ? 'No submissions in this period.' : submissions.length
+            ? 'No submissions for this problem yet.'
+            : 'Submissions made with Companion will appear here once AtCoder assigns an ID.';
+        const focus = document.activeElement?.dataset.submission;
+        const fragment = document.createDocumentFragment();
+        for (const row of rows) {
+            const button = document.getElementById('submissionRow').content.firstElementChild.cloneNode(true);
+            const unknown = Boolean(notices[row.status]);
+            const label = unknown ? 'Unconfirmed' : labels[row.status] || row.status;
+            button.dataset.submission = row.id;
+            button.dataset.tone = row.pending ? 'pending' : unknown ? 'notice' : row.status === 'AC' ? 'pass' : 'fail';
+            button.querySelector('.submission-badge').textContent = unknown ? '?' : row.status;
+            button.querySelector('.submission-name').textContent = workspaceScope ? row.name : '#' + row.id;
+            const stamp = new Date(row.recordedAt);
+            const time = button.querySelector('time');
+            time.textContent = dateFormat.format(stamp);
+            time.dateTime = stamp.toISOString();
+            const meta = [workspaceScope ? '#' + row.id : '', row.time, row.memory].filter(Boolean);
+            if (unknown || !meta.length) meta.push(label);
+            button.querySelector('.submission-meta').textContent = meta.join('  ·  ');
+            button.title = row.name + ' · #' + row.id + ' · ' + label + ' · ' + stamp.toLocaleString() + ' · Open on AtCoder';
+            button.setAttribute('aria-label', button.title);
+            button.addEventListener('click', () => send({ type: 'open_url', url: row.link }));
+            fragment.appendChild(button);
+        }
+        historyList.replaceChildren(fragment);
+        if (focus) {
+            Array.from(historyList.children).find(el => el.dataset.submission === focus)?.focus({ preventScroll: true });
+        }
+    }
+    historyPanel.addEventListener('toggle', () => {
+        renderHistory();
+        if (historyPanel.open) send({ type: 'history_ready' });
+    });
+    contestHistory.addEventListener('click', () => {
+        if (currentTask) send({ type: 'open_url', url: currentTask.split('/tasks/')[0] + '/submissions/me' });
+    });
+    historyTask.addEventListener('click', () => { workspaceScope = false; resetFilter(); renderHistory(); });
+    historyAll.addEventListener('click', () => { workspaceScope = true; resetFilter(); renderHistory(); });
+
     // Global message listener from VS Code extension host
     window.addEventListener('message', (event) => {
         const message = event.data;
-        if (!message || typeof message !== 'object') {
+        if (!message || message.revision !== document.body.dataset.revision) {
             return;
         }
 
-        if (message.type === 'submit_sent') {
-            submitBtn.disabled = false;
-            showToast('Submission queued for browser!', 'success');
+        if (message.type === 'timer') {
+            const timer = message.timer;
+            contestClock.hidden = !timer;
+            if (timer) {
+                contestClock.title = timer.tooltip;
+                contestClock.dataset.phase = timer.phase;
+                contestClock.classList.toggle('urgent', timer.urgent);
+                document.getElementById('clockName').textContent = timer.name;
+                document.getElementById('clockPhase').textContent = timer.label;
+                document.getElementById('clockTime').textContent = timer.text;
+                document.querySelector('#clockTrack i').style.width = (timer.progress * 100) + '%';
+            }
             return;
         }
-
+        if (message.type?.startsWith('stress_')) {
+            stressMessage(message);
+            return;
+        }
+        if (message.type === 'stopping') {
+            if (message.runId === runId && (stressRunning || pendingRuns.size)) {
+                stopping = true;
+                updateSummary();
+            }
+            return;
+        }
+        if (message.type === 'history') {
+            report = message.report;
+            submissions = message.entries;
+            currentTask = message.task;
+            renderHistory();
+            return;
+        }
+        if (message.type === 'limit') {
+            if (timeLimitMs !== message.timeLimitMs) {
+                timeLimitMs = message.timeLimitMs;
+                limitBtn.dataset.ms = String(timeLimitMs);
+                limitBtn.querySelector('span').textContent = timeLimitMs / 1000 + ' s';
+                showToast('Next run: ' + timeLimitMs + ' ms per case', 'success');
+            }
+            return;
+        }
+        if (message.type === 'verdict') {
+            displayVerdict(message.verdict);
+            return;
+        }
         if (message.type === 'submit_error') {
-            submitBtn.disabled = false;
+            submitBtn.disabled = tracking;
             showToast(message.error || 'Submission failed', 'error');
             return;
         }
@@ -360,11 +547,23 @@ export const script = `
             return;
         }
 
+        // Intermediate chunks must never resolve the promise driving Run All.
+        if (message.type === 'stderr') {
+            appendDebug(index, message);
+            return;
+        }
+
         const durationText = typeof message.durationMs === 'number'
-            ? message.durationMs + ' ms'
+            ? (message.cached ? 'Cached \u00b7 ' : '') + message.durationMs + ' ms'
             : '';
 
-        if (message.type === 'result') {
+        if (message.type === 'cancelled') {
+            document.getElementById('actual' + index).value = message.actual ?? '';
+            setCardState(index, {
+                status: 'cancelled', badge: 'Cancelled', verdict: 'Stopped by user',
+                durationText, running: false, open: true
+            });
+        } else if (message.type === 'result') {
             const actualBox = document.getElementById('actual' + index);
             if (actualBox) {
                 actualBox.value = message.actual ?? '';
@@ -377,13 +576,13 @@ export const script = `
                     verdict: 'Accepted — Output matches expected',
                     durationText: durationText,
                     running: false,
-                    open: false
+                    open: document.getElementById('debug' + index).hidden ? false : undefined
                 });
             } else {
                 setCardState(index, {
                     status: 'wa',
                     badge: 'WA',
-                    verdict: 'Wrong Answer — Output differs from expected',
+                    verdict: difference(index, message.actual ?? ''),
                     durationText: durationText,
                     running: false,
                     open: true
@@ -409,8 +608,18 @@ export const script = `
                 badge: 'RE',
                 verdict: 'Runtime Error',
                 durationText: durationText,
-                errorTitle: 'Standard Error / Exit Status',
+                errorTitle: 'Exit status',
                 errorText: message.error || 'Program terminated abnormally.',
+                running: false,
+                open: true
+            });
+        } else if (message.type === 'ole') {
+            document.getElementById('actual' + index).value = message.actual ?? '';
+            setCardState(index, {
+                status: 'ole',
+                badge: 'OLE',
+                verdict: 'Output limit exceeded (' + message.limitMiB + ' MiB). Showing the first 64 KiB.',
+                durationText,
                 running: false,
                 open: true
             });
@@ -418,8 +627,8 @@ export const script = `
             setCardState(index, {
                 status: 'tle',
                 badge: 'TLE',
-                verdict: 'Time Limit Exceeded (> 2000 ms)',
-                durationText: durationText || '> 2000 ms',
+                verdict: 'Time limit exceeded (' + message.timeLimitMs + ' ms)',
+                durationText: durationText || message.timeLimitMs + ' ms',
                 running: false,
                 open: true
             });
@@ -428,34 +637,24 @@ export const script = `
         const resolver = pendingRuns.get(index);
         if (resolver) {
             pendingRuns.delete(index);
+            if (!batching) stopping = false;
             resolver(message.type);
+            updateSummary();
         }
     });
 
     // Persist textarea edits (input / expected) to problem session
-    let inputSyncTimer = null;
     casesList.addEventListener('input', (e) => {
-        const target = e.target;
-        if (!(target instanceof HTMLTextAreaElement) || target.readOnly) {
-            return;
+        if (e.target instanceof HTMLTextAreaElement && !e.target.readOnly) {
+            const card = e.target.closest('.card');
+            if (card.dataset.status !== 'waiting') {
+                const index = Number(card.dataset.index);
+                resetDebug(index);
+                document.getElementById('actual' + index).value = '';
+                setCardState(index, { status: 'waiting', badge: 'Ready', verdict: '' });
+            }
+            syncSamples();
         }
-        if (inputSyncTimer) {
-            clearTimeout(inputSyncTimer);
-        }
-        inputSyncTimer = setTimeout(() => {
-            const cards = casesList.querySelectorAll('.card');
-            const snapshot = [];
-            cards.forEach((card) => {
-                const idx = card.getAttribute('data-index');
-                const inp = document.getElementById('input' + idx);
-                const exp = document.getElementById('expected' + idx);
-                snapshot.push({
-                    input: inp ? inp.value : '',
-                    output: exp ? exp.value : ''
-                });
-            });
-            vscode.postMessage({ type: 'samples_updated', samples: snapshot });
-        }, 250);
     });
 
     // Event delegation for testcase cards
@@ -465,13 +664,25 @@ export const script = `
             return;
         }
 
+        const debug = target.closest('.debug');
+        if (debug && target.closest('.debug-toggle')) {
+            const log = debug.querySelector('pre');
+            log.hidden = !log.hidden;
+            debug.querySelector('.debug-toggle').setAttribute('aria-expanded', String(!log.hidden));
+            return;
+        }
+        if (debug && target.closest('.debug-clear')) {
+            debug.querySelector('pre').replaceChildren();
+            return;
+        }
+
         const copyBtn = target.closest('.copy-btn');
         if (copyBtn) {
             e.stopPropagation();
             const targetId = copyBtn.getAttribute('data-copy-target');
             const box = targetId ? document.getElementById(targetId) : null;
             if (box) {
-                copyText(box.value || '').then(() => {
+                copyText(box.value ?? box.textContent ?? '').then(() => {
                     showToast('Copied to clipboard', 'success');
                 });
             }
@@ -494,14 +705,14 @@ export const script = `
             e.stopPropagation();
             const card = deleteBtn.closest('.card');
             if (card) {
-                const idx = Number(card.getAttribute('data-index'));
-                const resolver = pendingRuns.get(idx);
-                if (resolver) {
-                    pendingRuns.delete(idx);
-                    resolver();
-                }
+                const next = card.nextElementSibling;
                 card.remove();
                 refreshNumbers();
+                showToast('Case deleted', '', () => {
+                    casesList.insertBefore(card, next && next.isConnected ? next : null);
+                    refreshNumbers();
+                    card.querySelector('.case-toggle').focus();
+                });
             }
             return;
         }
@@ -523,15 +734,16 @@ export const script = `
         emptyAddBtn.addEventListener('click', addTestcase);
     }
     if (runAllBtn) {
-        runAllBtn.addEventListener('click', runAll);
+        runAllBtn.addEventListener('click', () => {
+            if (stressRunning || pendingRuns.size) requestStop();
+            else if (!batching) runAll();
+        });
     }
     if (submitBtn) {
         submitBtn.addEventListener('click', () => {
             submitBtn.disabled = true;
-            vscode.postMessage({ type: 'submit' });
-            setTimeout(() => {
-                submitBtn.disabled = false;
-            }, 3000);
+            send({ type: 'submit' });
+
         });
     }
     if (toggleAllBtn) {
@@ -552,11 +764,15 @@ export const script = `
         openProblemBtn.addEventListener('click', () => {
             const url = openProblemBtn.getAttribute('data-url');
             if (url) {
-                vscode.postMessage({ type: 'open_url', url: url });
+                send({ type: 'open_url', url: url });
             }
         });
     }
 
     updateSummary();
+    send({ type: 'timer_ready' });
+    send({ type: 'stress_ready' });
+    send({ type: 'history_ready' });
+    if (document.body.dataset.problemUrl) send({ type: 'verdict_ready' });
 })();
 `;

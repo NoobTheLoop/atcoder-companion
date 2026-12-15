@@ -2,6 +2,7 @@
     console.log('INJECT JS RUNNING');
 
     const current = document.currentScript;
+    if (current?.dataset.cancelled) return;
     const code = current ? (current.dataset.code || '') : '';
     const targetUrl = current ? (current.dataset.url || '') : '';
 
@@ -33,29 +34,79 @@
         });
     }
 
-    function autoSubmit(submitBtn) {
-        const MIN_WAIT_MS = 5000;
-        const MAX_WAIT_MS = 60000;
-        const STEP_MS = 500;
-        let waited = 0;
+    function blocked() {
+        document.dispatchEvent(new Event('companion-blocked'));
+    }
 
-        console.log('CODE SET - submitting after 5 seconds');
+    const deadline = Number(current?.dataset.deadline);
+    let done = false;
+    let observer;
+    let timeout;
 
-        const timer = setInterval(() => {
-            waited += STEP_MS;
+    function stop() {
+        done = true;
+        observer?.disconnect();
+        clearTimeout(timeout);
+        document.removeEventListener('submit', stop, true);
+        window.removeEventListener('pagehide', stop);
+    }
+    document.addEventListener('submit', stop, true);
+    window.addEventListener('pagehide', stop);
 
-            if (waited >= MIN_WAIT_MS && !submitBtn.disabled) {
-                clearInterval(timer);
-                console.log('CLICKING SUBMIT');
+    function autoSubmit(submitBtn, form, langSelect, readSource) {
+        const taskName = new URL(targetUrl).pathname.split('/').pop();
+        const languageId = langSelect?.value;
+        const normalize = text => text.replace(/\r\n?/g, '\n');
+        let waiting = false;
+        function check() {
+            if (done) return;
+            try {
+                if (!(Date.now() < deadline) || !submitBtn.isConnected || submitBtn.form !== form) {
+                    stop();
+                    return blocked();
+                }
+                // The button can be enabled before Turnstile even mounts. Wait for
+                // the form's completion signal without reading or copying its contents.
+                const complete = form.querySelector(
+                    'input[type="hidden"][name="cf-turnstile-response"][value]:not([value=""]):enabled'
+                );
+                if (!complete || submitBtn.matches(':disabled') || submitBtn.getAttribute('aria-disabled') === 'true') {
+                    if (!waiting) {
+                        waiting = true;
+                        document.dispatchEvent(new Event('companion-waiting'));
+                    }
+                    return;
+                }
+                const task = form.querySelector('[name="data.TaskScreenName"]');
+                if (task?.value !== taskName || !langSelect?.isConnected || !languageId ||
+                    langSelect.value !== languageId || !/c\+\+/i.test(langSelect.selectedOptions[0]?.textContent || '') ||
+                    normalize(readSource()) !== normalize(code)) {
+                    stop();
+                    return blocked();
+                }
+                stop();
                 submitBtn.click();
-            } else if (waited >= MAX_WAIT_MS) {
-                clearInterval(timer);
-                console.log('Timed out waiting for Submit to be enabled. Click manually.');
+            } catch {
+                stop();
+                blocked();
             }
-        }, STEP_MS);
+        }
+        observer = new MutationObserver(check);
+        observer.observe(form, {
+            subtree: true, childList: true, attributes: true,
+            attributeFilter: ['disabled', 'aria-disabled', 'value', 'name', 'type']
+        });
+        timeout = setTimeout(check, Math.max(0, deadline - Date.now()));
+        // Allow the page's input and change handlers to settle first.
+        setTimeout(check, 0);
     }
 
     function tryInject(attempt) {
+        if (done) return;
+        if (!(Date.now() < deadline)) {
+            stop();
+            return blocked();
+        }
         try {
             const submitBtn =
                 document.querySelector('#submit') ||
@@ -70,6 +121,7 @@
                     setTimeout(() => tryInject(attempt + 1), 200);
                     return;
                 }
+                blocked();
                 alert('Submit form not found on this page. Make sure you are logged in to AtCoder.');
                 return;
             }
@@ -135,40 +187,41 @@
                 return;
             }
 
-            let injected = false;
+            let readSource;
 
             if (plainTextarea && isVisible(plainTextarea)) {
                 syncAllTextareas(form, code);
-                injected = true;
+                readSource = () => plainTextarea.value;
                 console.log('PLAIN TEXTAREA DETECTED');
             } else if (monacoReady) {
                 console.log('MONACO DETECTED');
                 const model = window.monaco.editor.getModels()[0];
                 model.setValue(code);
                 syncAllTextareas(form, code);
-                injected = true;
+                readSource = () => model.getValue();
             } else if (aceReady) {
                 console.log('ACE DETECTED');
                 const editor = window.ace.edit(aceDiv);
                 editor.setValue(code, -1);
                 editor.clearSelection();
                 syncAllTextareas(form, code);
-                injected = true;
+                readSource = () => editor.getValue();
             } else if (plainTextarea) {
                 console.log('TEXTAREA FALLBACK');
                 syncAllTextareas(form, code);
-                injected = true;
+                readSource = () => plainTextarea.value;
             }
 
-            if (!injected) {
+            if (!readSource) {
+                blocked();
                 alert('No code editor detected on this page.');
                 return;
             }
 
-            autoSubmit(submitBtn);
+            autoSubmit(submitBtn, form, langSelect, readSource);
         } catch (err) {
             console.log(err);
-            alert('Injection failed: ' + (err && err.message ? err.message : err));
+            blocked(); alert('Injection failed: ' + (err && err.message ? err.message : err));
         }
     }
 

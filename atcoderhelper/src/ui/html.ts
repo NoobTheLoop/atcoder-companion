@@ -1,10 +1,14 @@
+import { resolveLimit } from '../timeLimit';
 import { styles } from './styles';
 import { script } from './script';
 
 export interface HtmlMeta {
     title?: string;
+    subtitle?: string;
     url?: string;
     hasProblem?: boolean;
+    revision?: number;
+    timeLimitMs?: number;
 }
 
 function escapeHtml(value: unknown): string {
@@ -24,72 +28,60 @@ const ICONS = {
     send: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>`,
     copy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`,
     external: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>`,
-    expand: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`
+    expand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 8 5-5 5 5M7 16l5 5 5-5"/></svg>',
+    logo: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m4 22 8-14 8 14H4Z"/><path d="m17 16 4-7 7 13h-4"/></svg>'
 };
 
-function renderCard(index: number, input: string, output: string): string {
-    return `
-        <div class="card${index === 0 ? ' open' : ''}" data-index="${index}" data-status="waiting">
-            <div class="card-header">
-                <div class="card-title-group">
-                    ${ICONS.chevron}
-                    <h2 class="card-title">TC ${index + 1}</h2>
-                </div>
-                <div class="card-controls">
-                    <span class="time-badge" id="timeBadge${index}"></span>
-                    <span class="status-badge" id="miniVerdict${index}">Wait</span>
-                    <button type="button" class="btn-run-case" id="runBtn${index}" title="Run testcase">
-                        ${ICONS.play}
-                    </button>
-                    <button type="button" class="btn-delete-case" id="deleteBtn${index}" title="Delete testcase" aria-label="Delete testcase">
-                        ${ICONS.trash}
-                    </button>
-                </div>
-            </div>
-            <div class="card-body">
-                <div class="io-block">
-                    <div class="io-header">
-                        <span class="io-label">Input</span>
-                        <button type="button" class="copy-btn" data-copy-target="input${index}">
-                            ${ICONS.copy}
-                            <span>Copy</span>
-                        </button>
-                    </div>
-                    <textarea id="input${index}" spellcheck="false">${escapeHtml(input)}</textarea>
-                </div>
-                <div class="io-grid">
-                    <div class="io-block">
-                        <div class="io-header">
-                            <span class="io-label">Expected Output</span>
-                            <button type="button" class="copy-btn" data-copy-target="expected${index}">
-                                ${ICONS.copy}
-                                <span>Copy</span>
-                            </button>
-                        </div>
-                        <textarea id="expected${index}" spellcheck="false">${escapeHtml(output)}</textarea>
-                    </div>
-                    <div class="io-block">
-                        <div class="io-header">
-                            <span class="io-label">Your Output</span>
-                            <button type="button" class="copy-btn" data-copy-target="actual${index}">
-                                ${ICONS.copy}
-                                <span>Copy</span>
-                            </button>
-                        </div>
-                        <textarea class="actual-box" id="actual${index}" readonly spellcheck="false" placeholder="Run to see output..."></textarea>
-                    </div>
-                </div>
-                <div class="error-box" id="errorBox${index}">
-                    <div class="error-title" id="errorTitle${index}">Diagnostics</div>
-                    <pre class="error-pre" id="errorPre${index}"></pre>
-                </div>
-                <div class="verdict-banner" id="verdict${index}">
-                    <span class="verdict-text" id="verdictText${index}">Waiting to run</span>
-                    <span class="verdict-meta" id="verdictMeta${index}"></span>
-                </div>
-            </div>
+function field(id: string, label: string, value: string, hint: string, readonly = false) {
+    return `<div class="io-block">
+        <div class="io-header">
+            <label for="${id}">${label}</label>
+            <button type="button" class="copy-btn" data-copy-target="${id}" title="Copy ${label}" aria-label="Copy ${label}">${ICONS.copy}</button>
         </div>
-    `;
+        <textarea id="${id}" rows="2" spellcheck="false" placeholder="${hint}" ${readonly ? 'readonly' : ''}>
+${escapeHtml(value)}</textarea>
+    </div>`;
+}
+
+function renderCard(index: number | string, input: string, output: string): string {
+    const open = index === 0;
+    return `<article class="card${open ? ' open' : ''}" data-index="${index}" data-status="waiting">
+        <div class="card-header">
+            <button class="case-toggle" aria-expanded="${open}" aria-controls="body${index}">
+                ${ICONS.chevron}<span class="card-title">Case ${Number(index) + 1 || 1}</span>
+            </button>
+            <span class="time-badge" id="timeBadge${index}"></span>
+            <span class="status-badge" id="miniVerdict${index}">Ready</span>
+            <button class="btn-run-case" id="runBtn${index}" title="Run case" aria-label="Run case">${ICONS.play}</button>
+            <button class="btn-delete-case" title="Delete case" aria-label="Delete case">${ICONS.trash}</button>
+        </div>
+        <div class="card-body" id="body${index}">
+            ${field('input' + index, 'Input', input, 'Enter input')}
+            <div class="io-grid">
+                ${field('expected' + index, 'Expected', output, 'Expected output')}
+                ${field('actual' + index, 'Your output', '', 'Run to see output', true)}
+            </div>
+            <section class="debug" id="debug${index}" aria-label="Debug output" hidden>
+                <div class="debug-bar">
+                    <button class="debug-toggle" aria-expanded="true" aria-controls="stderr${index}">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 6 6-6 6M12 18h8"/></svg>
+                        <strong>Debug</strong><span>cerr</span>${ICONS.chevron}
+                    </button>
+                    <button class="copy-btn" data-copy-target="stderr${index}" title="Copy debug output" aria-label="Copy debug output">${ICONS.copy}</button>
+                    <button class="debug-clear" title="Clear debug output" aria-label="Clear debug output">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 14 11-11 7 7-11 11H8l-5-5zM8 9l7 7M10 21h11"/></svg>
+                    </button>
+                </div>
+                <pre tabindex="0" aria-label="Standard error" id="stderr${index}"></pre>
+                <div class="debug-limit" hidden>Showing the first 64 KiB of debug output.</div>
+            </section>
+            <div class="error-box" id="errorBox${index}">
+                <strong id="errorTitle${index}">Diagnostics</strong>
+                <pre id="errorPre${index}"></pre>
+            </div>
+            <div class="verdict-banner" id="verdictText${index}" role="status"></div>
+        </div>
+    </article>`;
 }
 
 export function getHtml(
@@ -107,16 +99,16 @@ export function getHtml(
     }
 
     const urlHtml = url
-        ? `<button type="button" class="problem-link" id="openProblemBtn" data-url="${escapeHtml(url)}" title="Open problem on AtCoder">
-                <span>AtCoder</span>
+        ? `<button type="button" class="problem-link" aria-label="Open problem on AtCoder" id="openProblemBtn" data-url="${escapeHtml(url)}" title="Open problem on AtCoder">
+
                 ${ICONS.external}
            </button>`
         : '';
 
-    const emptyHeading = hasProblem ? 'No testcases yet' : 'Ready for AtCoder';
+    const emptyHeading = hasProblem ? 'No cases yet' : 'Start with a problem';
     const emptyBody = hasProblem
-        ? 'Add a custom testcase to test your C++ code.'
-        : 'Open any AtCoder problem in your browser and click the extension icon, or add a custom testcase below.';
+        ? 'Add an input and the output you expect.'
+        : 'Click the companion icon on an AtCoder problem, or add a case for a local C++ file.';
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -125,68 +117,157 @@ export function getHtml(
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <style>${styles}</style>
 </head>
-<body>
+<body data-revision="${meta?.revision ?? 0}" data-problem-url="${escapeHtml(url)}">
     <div class="app">
         <header class="topbar">
             <div class="topbar-head">
                 <div class="brand-block">
-                    <div class="brand-icon">AC</div>
+                    <div class="brand-icon">${ICONS.logo}</div><div class="identity">
                     <h1 class="problem-title" title="${escapeHtml(title)}">${escapeHtml(title)}</h1>
+                    ${meta?.subtitle ? `<div class="subtitle" title="${escapeHtml(meta.subtitle)}">${escapeHtml(meta.subtitle)}</div>` : ''}</div>
                 </div>
+                <button id="limitBtn" type="button" data-ms="${resolveLimit(meta?.timeLimitMs)}"
+                    title="${url ? 'Change local time limit for this task' : 'Change default local time limit'}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                    <span>${resolveLimit(meta?.timeLimitMs) / 1000} s</span>
+                </button>
                 ${urlHtml}
             </div>
 
+            <button type="button" id="contestClock" hidden>
+                <span id="clockName"></span>
+                <span id="clockPhase"></span>
+                <strong id="clockTime" role="timer" aria-live="off"></strong>
+                <span id="clockTrack" aria-hidden="true"><i></i></span>
+            </button>
             <div class="actions-primary">
                 <button type="button" class="btn-primary" id="runAllBtn">
                     ${ICONS.play}
                     <span>Run All</span>
                 </button>
-                <button type="button" class="btn-submit" id="submitBtn">
+                <button type="button" class="btn-submit" id="submitBtn" ${url ? '' : 'disabled title="Import an AtCoder task to submit"'}>
                     ${ICONS.send}
                     <span>Submit</span>
                 </button>
             </div>
 
-            <div class="actions-secondary">
-                <div class="actions-secondary-left">
-                    <button type="button" class="btn-compact" id="addBtn">
-                        ${ICONS.plus}
-                        <span>New Case</span>
-                    </button>
-                    <button type="button" class="btn-ghost-compact" id="toggleAllBtn" title="Expand or collapse all testcases">
-                        ${ICONS.expand}
-                        <span id="toggleAllLabel">Expand All</span>
-                    </button>
+            <section id="official" aria-label="AtCoder submission" hidden>
+                <div class="official-heading">
+                    <span>AtCoder submission</span>
+                    <button type="button" id="officialLink">View ${ICONS.external}</button>
                 </div>
-
-                <div class="summary-pills">
-                    <span class="summary-pill"><strong id="summaryTotal">${safeSamples.length}</strong></span>
-                    <span class="summary-pill"><span class="dot dot-ac"></span><strong id="summaryAc">0</strong></span>
-                    <span class="summary-pill"><span class="dot dot-fail"></span><strong id="summaryFail">0</strong></span>
-                    <span class="summary-pill"><span class="dot dot-pending"></span><strong id="summaryPending">${safeSamples.length}</strong></span>
+                <div class="official-result" role="status" aria-live="polite" aria-atomic="true">
+                    <span id="officialMark" aria-hidden="true"></span>
+                    <strong id="officialStatus"></strong>
+                    <span id="officialProgress"></span>
                 </div>
-            </div>
+                <div id="officialNote" hidden></div>
+            </section>
 
-            <div class="progress-track" id="progressTrack">
-                <div class="progress-fill" id="progressFill"></div>
-            </div>
         </header>
+
+        <details id="history" hidden>
+            <summary>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2"/></svg>
+                Submissions <span id="historyCount"></span>${ICONS.chevron}
+            </summary>
+            <div class="history-filter" role="group" aria-label="Filter submission history">
+                <button id="historyTask" type="button">This problem</button>
+                <button id="historyAll" type="button">Workspace</button>
+            </div>
+            <section id="analytics" aria-label="Submission statistics" hidden>
+                <div class="stats-heading">
+                    <strong>Statistics</strong>
+                    <select aria-label="Statistics period" id="statsPeriod">
+                        <option value="all">Saved history</option>
+                        <option value="week">Last 7 days</option>
+                        <option value="month">Last 30 days</option>
+                    </select>
+                </div>
+                <div id="statsBody">
+                    <div class="stats-values">
+                        <div><strong id="statsRate"></strong><span>AC rate</span></div>
+                        <div><strong id="statsSecond"></strong><span id="statsSecondLabel"></span></div>
+                        <div><strong id="statsThird"></strong><span id="statsThirdLabel"></span></div>
+                    </div>
+                    <div id="statsNote"></div>
+                    <div class="stats-heading"><span id="activityLabel"></span><span id="activityTotal"></span></div>
+                    <div id="activityBars" role="img"></div>
+                    <div class="stats-heading"><span id="activityStart"></span><span class="stats-key"><i></i>AC <i></i>Other</span><span>Today</span></div>
+                    <div id="verdictFilters" role="group" aria-label="Filter submissions by verdict"></div>
+                </div>
+            </section>
+            <div id="historyList"></div>
+            <p id="historyEmpty"></p>
+            <button id="contestHistory" type="button" hidden>My submissions on AtCoder ${ICONS.external}</button>
+        </details>
+
+        <details id="stress" hidden>
+            <summary>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8"/></svg>
+                Stress test <span id="stressBadge"></span>${ICONS.chevron}
+            </summary>
+            <form id="stressForm">
+                <p>Generate one input per seed and compare this solution with brute force.</p>
+                <button type="button" data-role="generator">Generator <strong>Choose .cpp</strong></button>
+                <button type="button" data-role="reference">Brute force <strong>Choose .cpp</strong></button>
+                <p>The generator reads a seed from stdin and prints one test case.</p>
+                <div class="stress-fields">
+                    <label>First seed<input id="stressSeed" type="number" required min="0" max="2147483647" value="1"></label>
+                    <label>Tests<input id="stressCount" type="number" required min="1" max="10000" value="100"></label>
+                </div>
+                <button id="stressStart" type="submit" disabled>${ICONS.play} Start stress test</button>
+            </form>
+            <div id="stressResult" hidden>
+                <progress id="stressProgress" value="0" max="100"></progress>
+                <div id="stressStatus" role="status"></div>
+                <div id="stressDetails"></div>
+                <button id="stressSave" type="button" hidden>${ICONS.plus} Add as test case</button>
+                <button id="stressReplay" type="button" hidden>${ICONS.play} Replay seed</button>
+            </div>
+        </details>
+
+        <section id="tools" aria-label="Local tests">
+            <div class="toolbar">
+                <strong>Test cases <span id="summaryTotal">${safeSamples.length}</span></strong>
+                <button id="addBtn">${ICONS.plus} New case</button>
+                <button id="toggleAllBtn" aria-label="Expand all" title="Expand all">${ICONS.expand}</button>
+            </div>
+            <div class="summary" role="status">
+                <span><b id="summaryAc">0</b> passed</span>
+                <span><b id="summaryFail">0</b> failed</span>
+                <span id="summaryCancelled" hidden><b id="cancelledCount">0</b> cancelled</span>
+                <span><b id="summaryPending">${safeSamples.length}</b> pending</span>
+            </div>
+            <div id="segments" aria-hidden="true"></div>
+        </section>
 
         <main class="cases-list" id="casesList">
             ${cards}
         </main>
 
         <div class="empty-state${safeSamples.length === 0 ? ' visible' : ''}" id="emptyState">
+            <div class="illustration" aria-hidden="true"><i></i><i></i><i></i>${ICONS.play}</div>
             <h3>${emptyHeading}</h3>
             <p>${emptyBody}</p>
             <button type="button" class="btn-primary" id="emptyAddBtn">
                 ${ICONS.plus}
-                <span>New Testcase</span>
+                <span>New case</span>
             </button>
         </div>
     </div>
 
-    <div class="toast" id="toast"></div>
+    <template id="caseTemplate">${renderCard("__INDEX__", "", "")}</template>
+    <template id="submissionRow">
+        <button type="button" class="submission">
+            <span class="submission-badge"></span>
+            <span class="submission-name"></span>
+            <time></time>
+            <span class="submission-meta"></span>
+            ${ICONS.external}
+        </button>
+    </template>
+    <div class="toast" id="toast" role="status"><span></span><button hidden>Undo</button></div>
 
     <script>${script}</script>
 </body>

@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "AtCoder Companion",
-  "version": "1.1",
+  "version": "1.2.6",
   "permissions": [
     "activeTab",
-    "scripting"
+    "scripting",
+    "offscreen"
   ],
   "host_permissions": [
     "https://atcoder.jp/*",
@@ -16,9 +17,11 @@
   "content_scripts": [
     {
       "matches": [
-        "https://atcoder.jp/contests/*/submit*"
+        "https://atcoder.jp/contests/*/submit*",
+        "https://atcoder.jp/contests/*/submissions/*"
       ],
       "js": [
+        "verdict.js",
         "submit_listener.js"
       ],
       "run_at": "document_idle"

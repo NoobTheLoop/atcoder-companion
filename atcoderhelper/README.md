@@ -1,37 +1,24 @@
-```md id="q8z5d"
 # AtCoder Companion
 
-Competitive programming helper for AtCoder.
+Import AtCoder samples, run C++ solutions locally, and follow official verdicts in the VS Code sidebar.
 
-## Features
+## Setup
 
-- Fetches AtCoder problems into VS Code
-- Auto creates `.cpp` file
-- Built-in testcase panel
-- Run sample testcases
-- Auto submit to AtCoder
-- Collapsible testcase UI
+1. Open a solutions folder in VS Code 1.120.0 or newer. Install a GCC-compatible compiler and ensure `g++` is on PATH, or run **AtCoder Companion: Choose C++ Compiler**.
+2. Get the [project](https://github.com/NoobTheLoop/atcoder-companion) and locate its `web/` folder. In Brave or Chrome, open `brave://extensions` or `chrome://extensions`, enable **Developer mode**, and choose **Load unpacked**. Select `web/` and pin AtCoder Companion. Use browser extension **1.2.6** with VS Code extension **0.0.21**.
+3. Sign in to [AtCoder](https://atcoder.jp/) in your default browser. Open a task and click the toolbar icon. The linked C++ file and sample cases open in VS Code.
 
-## Requirements
+## Daily use
 
-- VS Code
-- g++
-- Browser extension loaded
+- Choose **Run All** or run one case. Use `std::cerr` for debug output and **Ctrl+Alt+.** to stop a local run.
+- Switch between linked C++ files to restore saved cases. Use the **Testcases** gear to configure a starter template, compiler flags and local limits.
+- Choose **AtCoder Companion: Contest Timer** to start a practice countdown. Click the browser icon on a contest overview to follow the official schedule.
+- Expand **Stress test** to compare your solution with a brute-force reference using generated inputs.
 
-## Usage
+## Submissions
 
-1. Open a folder in VS Code
-2. Open an AtCoder problem
-3. Click the browser extension icon
-4. Solve the problem
-5. Run testcases
-6. Submit automatically
+**Submit sends a real solution to AtCoder.** Keep the form open until VS Code shows the submission number. Complete any requested verification on AtCoder. You can then close the tab while keeping your browser and VS Code running.
 
-## Browser Extension
+Expand **Submissions** for workspace history and statistics. If a verdict stalls, click its number to refresh the result from the official page. If no number appears, check **My Submissions** before retrying.
 
-Load the browser extension using:
-
-chrome://extensions
-
-Enable Developer Mode → Load unpacked
-```
+Only one Companion workspace can listen on `localhost:10043` at a time. See the [project README](https://github.com/NoobTheLoop/atcoder-companion#readme) for configuration, examples and troubleshooting.

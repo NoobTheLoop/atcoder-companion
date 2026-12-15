@@ -2,7 +2,7 @@
   "name": "atcoderhelper",
   "displayName": "atcoder-helper",
   "description": "help",
-  "version": "0.0.1",
+  "version": "0.0.21",
   "engines": {
     "vscode": "^1.120.0"
   },
@@ -32,12 +32,159 @@
         }
       ]
     },
+    "menus": {
+      "view/title": [
+        {
+          "command": "atcoderhelper.contestTimer",
+          "when": "view == atcoderhelper.testcasesView",
+          "group": "navigation@0"
+        },
+        {
+          "command": "atcoderhelper.openSettings",
+          "when": "view == atcoderhelper.testcasesView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "atcoderhelper.selectBuildPreset",
+          "when": "view == atcoderhelper.testcasesView",
+          "group": "build@0"
+        },
+        {
+          "command": "atcoderhelper.clearBuildCache",
+          "when": "view == atcoderhelper.testcasesView",
+          "group": "build@1"
+        },
+        {
+          "command": "atcoderhelper.chooseCppTemplate",
+          "when": "view == atcoderhelper.testcasesView",
+          "group": "template@1"
+        },
+        {
+          "command": "atcoderhelper.editCppTemplate",
+          "when": "view == atcoderhelper.testcasesView",
+          "group": "template@2"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "atcoderhelper.stopExecution",
+        "key": "ctrl+alt+.",
+        "when": "atcoderhelper.running"
+      }
+    ],
     "commands": [
+      {
+        "command": "atcoderhelper.contestTimer",
+        "category": "AtCoder Companion",
+        "title": "Contest Timer",
+        "icon": "$(clock)"
+      },
+      {
+        "command": "atcoderhelper.selectBuildPreset",
+        "category": "AtCoder Companion",
+        "title": "Select Build Preset"
+      },
+      {
+        "command": "atcoderhelper.chooseCompiler",
+        "category": "AtCoder Companion",
+        "title": "Choose C++ Compiler"
+      },
+      {
+        "command": "atcoderhelper.stopExecution",
+        "category": "AtCoder Companion",
+        "title": "Stop Execution",
+        "enablement": "atcoderhelper.running"
+      },
+      {
+        "command": "atcoderhelper.clearBuildCache",
+        "category": "AtCoder Companion",
+        "title": "Clear Build Cache"
+      },
+      {
+        "command": "atcoderhelper.openSettings",
+        "category": "AtCoder Companion",
+        "title": "Open Extension Settings",
+        "icon": "$(gear)"
+      },
       {
         "command": "atcoderhelper.openTestcases",
         "title": "AtCoder Companion: Open Testcases Sidebar"
+      },
+      {
+        "command": "atcoderhelper.chooseCppTemplate",
+        "title": "AtCoder Companion: Choose C++ Template"
+      },
+      {
+        "command": "atcoderhelper.editCppTemplate",
+        "title": "AtCoder Companion: Edit C++ Template"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "AtCoder Companion",
+      "properties": {
+        "atcoderhelper.buildPreset": {
+          "order": 4,
+          "type": "string",
+          "enum": ["Custom", "Debug", "Release"],
+          "enumDescriptions": ["Use the selected optimization level.", "Use -O0 -g -DLOCAL.", "Use -O2 -DNDEBUG."],
+          "default": "Custom",
+          "description": "Local build mode for solutions, generators and references. The C++ standard and additional flags apply to every preset."
+        },
+        "atcoderhelper.cppStandard": {
+          "order": 5,
+          "type": "string",
+          "enum": ["c++17", "c++20", "c++23"],
+          "default": "c++17",
+          "description": "C++ language standard for local builds. Does not change the AtCoder submission language."
+        },
+        "atcoderhelper.optimization": {
+          "order": 6,
+          "type": "string",
+          "enum": ["O0", "O1", "O2", "O3", "Og", "Os"],
+          "default": "O0",
+          "description": "Compiler optimization for the Custom preset. Debug uses O0 and Release uses O2."
+        },
+        "atcoderhelper.compilerPath": {
+          "type": "string",
+          "order": 7,
+          "scope": "machine",
+          "default": "g++",
+          "description": "GCC-compatible C++ compiler name on PATH or absolute executable path without quotes. Use AtCoder Companion: Choose C++ Compiler to browse."
+        },
+        "atcoderhelper.compilerFlags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "order": 8,
+          "scope": "machine",
+          "default": [],
+          "markdownDescription": "Additional arguments for all local builds. Add one item per argument, for example `-Wall`, `-Wextra` or `-DLOCAL`. Use separate items for `-I` and its directory. Warnings appear in **Output → AtCoder C++**."
+        },
+        "atcoderhelper.cppTemplatePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "order": 1,
+          "markdownDescription": "Path to the C++ template copied into **new solutions**. Enter an absolute path such as `C:/CPP/template.cpp` or a path relative to the first workspace folder. Clear to use the editable default. To browse for a file, open **Testcases → … → Choose C++ Template**."
+        },
+        "atcoderhelper.outputLimitMiB": {
+          "order": 3,
+          "type": "integer",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 64,
+          "description": "Maximum stdout per local test case in MiB. Exceeding this limit stops the program and displays OLE with a 64 KiB preview. Debug output is counted separately."
+        },
+        "atcoderhelper.timeLimitMs": {
+          "order": 2,
+          "type": "integer",
+          "default": 2000,
+          "minimum": 1,
+          "maximum": 600000,
+          "description": "Default local execution time per test case in milliseconds. Compilation time is excluded."
+        }
+      }
+    }
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",

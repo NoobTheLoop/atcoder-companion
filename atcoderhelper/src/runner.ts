@@ -1,219 +1,151 @@
+import { processOptions, terminateTree } from './processTree';
+import type { CompilerSettings } from './compiler';
+import { withBuild } from './buildCache';
+import { DebugChunk, DebugStream } from './debugStream';
+import { resolveLimit } from './timeLimit';
+import { LimitedOutput } from './outputLimit';
 import { spawn } from 'child_process';
 
 const fs = require('fs');
 const path = require('path');
-const vscode = require('vscode');
 
 export interface RunOptions {
-    skipCompile?: boolean;
+    signal?: AbortSignal;
+    compiler?: CompilerSettings;
+    preserveWhitespace?: boolean;
+    onStderr?: (chunk: DebugChunk) => void;
+    timeLimitMs?: number;
+    outputLimitMiB?: number;
 }
 
-export function runCpp(
+export async function runCpp(
     folder: string,
     input: string,
     cppPath?: string,
     options?: RunOptions
 ) {
-    return new Promise((resolve) => {
-        let cpp = cppPath;
+    let cpp = cppPath;
 
-        if (!cpp) {
-            const active = vscode.window.activeTextEditor;
-            if (active && active.document.uri.fsPath.toLowerCase().endsWith('.cpp')) {
-                cpp = active.document.uri.fsPath;
-            } else {
-                const editor = vscode.window.visibleTextEditors.find((x: any) =>
-                    x.document.uri.fsPath.toLowerCase().endsWith('.cpp')
-                );
-                cpp = editor?.document.uri.fsPath;
-            }
+    if (!cpp) {
+        const vscode = require('vscode');
+        const active = vscode.window.activeTextEditor;
+        if (active && active.document.uri.fsPath.toLowerCase().endsWith('.cpp')) {
+            cpp = active.document.uri.fsPath;
+        } else {
+            const editor = vscode.window.visibleTextEditors.find((x: any) =>
+                x.document.uri.fsPath.toLowerCase().endsWith('.cpp')
+            );
+            cpp = editor?.document.uri.fsPath;
         }
+    }
 
-        if (!cpp || !fs.existsSync(cpp)) {
-            resolve({
-                success: false,
-                type: 'compile',
-                error: cpp ? `Source file not found: ${cpp}` : 'No open .cpp file found.'
-            });
-            return;
-        }
-
-        const cppFile = path.basename(cpp);
-        const exeName = cppFile.replace(/\.cpp$/i, '.exe');
-        const exe = path.join(path.dirname(cpp), exeName);
-        const safeInput = typeof input === 'string' ? input : '';
-
-        const executeBinary = () => {
-            const startTime = Date.now();
-            let output = '';
-            let error = '';
-            let finished = false;
-
-            let run: ReturnType<typeof spawn>;
-            try {
-                run = spawn(exe, [], {
-                    cwd: path.dirname(cpp)
-                });
-            } catch (err: any) {
-                resolve({
-                    success: false,
-                    type: 'runtime',
-                    output: '',
-                    error: err?.message || 'Failed to launch compiled executable.',
-                    durationMs: Date.now() - startTime
-                });
-                return;
-            }
-
-            const timeout = setTimeout(() => {
-                if (finished) {
-                    return;
-                }
-                finished = true;
-                const durationMs = Date.now() - startTime;
-                try {
-                    run.kill();
-                } catch {
-                    // ignore kill errors
-                }
-                resolve({
-                    success: false,
-                    type: 'tle',
-                    durationMs
-                });
-            }, 2000);
-
-            run.on('error', (err: any) => {
-                if (finished) {
-                    return;
-                }
-                finished = true;
-                clearTimeout(timeout);
-                resolve({
-                    success: false,
-                    type: 'runtime',
-                    output: output.trim(),
-                    error: err?.message || 'Failed to execute program.',
-                    durationMs: Date.now() - startTime
-                });
-            });
-
-            run.stdout?.on('data', (data: any) => {
-                output += data.toString();
-            });
-
-            run.stderr?.on('data', (data: any) => {
-                error += data.toString();
-            });
-
-            run.stdin?.on('error', () => {
-                // Ignore EPIPE when child exits before reading all stdin
-            });
-
-            run.on('close', (exitCode: any, signal: any) => {
-                if (finished) {
-                    return;
-                }
-                finished = true;
-                clearTimeout(timeout);
-                const durationMs = Date.now() - startTime;
-
-                if (signal || (typeof exitCode === 'number' && exitCode !== 0)) {
-                    resolve({
-                        success: false,
-                        type: 'runtime',
-                        output: output.trim(),
-                        error:
-                            error.trim() ||
-                            (signal
-                                ? `Process terminated by signal ${signal}`
-                                : `Process exited with code ${exitCode}`),
-                        durationMs
-                    });
-                    return;
-                }
-
-                resolve({
-                    success: true,
-                    output: output.trim(),
-                    stderr: error.trim(),
-                    durationMs
-                });
-            });
-
-            try {
-                run.stdin?.write(safeInput);
-                run.stdin?.end();
-            } catch {
-                // Ignore synchronous write errors if process exited immediately
-            }
+    if (!cpp || !fs.existsSync(cpp)) {
+        return {
+            success: false,
+            type: 'compile',
+            error: cpp ? `Source file not found: ${cpp}` : 'No open .cpp file found.'
         };
+    }
 
-        if (options?.skipCompile && fs.existsSync(exe)) {
-            executeBinary();
-            return;
-        }
+    const source: string = cpp;
+    const safeInput = typeof input === 'string' ? input : '';
+    const timeLimitMs = resolveLimit(options?.timeLimitMs);
+    return withBuild(source, (exe, cached) => new Promise(resolve => {
+        const startTime = Date.now();
+        const output = new LimitedOutput(options?.outputLimitMiB);
+        const debug = new DebugStream(options?.onStderr);
+        let stopped: 'tle' | 'ole' | 'cancelled' | undefined;
+        let stoppedAt: number | undefined;
 
-        if (fs.existsSync(exe)) {
-            try {
-                fs.unlinkSync(exe);
-            } catch (err) {
-                console.log('Warning: failed to remove old exe:', err);
-            }
-        }
-
-        let compileSettled = false;
-        let compileError = '';
-
-        let compile: ReturnType<typeof spawn>;
+        let run: ReturnType<typeof spawn>;
         try {
-            compile = spawn('g++', [cpp, '-o', exe, '-std=c++17'], {
-                cwd: path.dirname(cpp)
+            run = spawn(exe, [], {
+                cwd: path.dirname(source), ...processOptions
             });
         } catch (err: any) {
             resolve({
+                cached,
                 success: false,
-                type: 'compile',
-                error: err?.message || 'Failed to start g++ compiler.'
+                type: 'runtime',
+                output: '',
+                error: err?.message || 'Failed to launch compiled executable.',
+                durationMs: Date.now() - startTime
             });
             return;
         }
 
-        compile.on('error', (err: any) => {
-            if (compileSettled) {
+        const stop = (type: 'tle' | 'ole' | 'cancelled') => {
+            if (stopped) {
                 return;
             }
-            compileSettled = true;
-            resolve({
-                success: false,
-                type: 'compile',
-                error:
-                    err?.code === 'ENOENT'
-                        ? 'g++ compiler not found in PATH. Please ensure MinGW/g++ is installed and on PATH.'
-                        : err?.message || 'Failed to invoke g++.'
-            });
-        });
+            stopped = type;
+            stoppedAt = Date.now();
+            clearTimeout(timeout);
+            terminateTree(run);
+        };
+        const cancel = () => stop('cancelled');
+        const timeout = setTimeout(() => stop('tle'), timeLimitMs);
+        options?.signal?.addEventListener('abort', cancel, { once: true });
+        let launchError: Error | undefined;
+        run.on('error', err => { launchError = err; });
 
-        compile.stderr?.on('data', (data: any) => {
-            compileError += data.toString();
-        });
-
-        compile.on('close', (code: any) => {
-            if (compileSettled) {
-                return;
+        run.stdout?.on('data', (data: Buffer) => {
+            if (!stopped && !output.append(data)) {
+                stop('ole');
             }
-            compileSettled = true;
+        });
 
-            if (code !== 0) {
+        run.stderr?.on('data', (data: Buffer) => debug.write(data));
+
+        run.stdin?.on('error', () => {
+            // Ignore EPIPE when child exits before reading all stdin
+        });
+
+        run.on('close', (exitCode: any, signal: any) => {
+            options?.signal?.removeEventListener('abort', cancel);
+            clearTimeout(timeout);
+            const durationMs = (stoppedAt ?? Date.now()) - startTime;
+            if (stopped) {
                 resolve({
-                    success: false,
-                    type: 'compile',
-                    error: compileError.trim() || `g++ exited with code ${code}`
+                    cached, success: false, type: stopped, durationMs, stderr: debug.finish(),
+                    output: output.preview(), limitMiB: output.limitMiB
                 });
                 return;
             }
 
-            executeBinary();
+            if (launchError || signal || (typeof exitCode === 'number' && exitCode !== 0)) {
+                resolve({
+                    cached,
+                    success: false,
+                    type: 'runtime',
+                    output: output.text(options?.preserveWhitespace),
+                    stderr: debug.finish(),
+                    error: launchError?.message || (signal
+                        ? `Process terminated by signal ${signal}`
+                        : `Process exited with code ${exitCode}`),
+                    durationMs
+                });
+                return;
+            }
+
+            resolve({
+                cached,
+                success: true,
+                output: output.text(options?.preserveWhitespace),
+                stderr: debug.finish(),
+                durationMs
+            });
         });
-    });
+
+        try {
+            run.stdin?.write(safeInput);
+            run.stdin?.end();
+        } catch {
+            // Ignore synchronous write errors if process exited immediately
+        }
+    }), options?.signal, options?.compiler).catch((error: Error) => ({
+        success: false,
+        type: options?.signal?.aborted ? 'cancelled' : 'compile',
+        error: error.message
+    }));
 }

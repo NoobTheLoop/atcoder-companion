@@ -1,25 +1,30 @@
 import * as vscode from 'vscode';
 
+import { resolveLimit, validLimit } from './timeLimit';
+import { CompilerSettings, compilerSettings } from './compiler';
+import { StressPanel } from './stressPanel';
 import { runCpp } from './runner';
 
 import { judge } from './judge';
 
 import { getHtml } from './ui/html';
 
-const axios = require('axios');
+import { normalizeTaskUrl } from './sessions';
+import type { Verdict } from './verdicts';
+import { submissionReport, verdictGroup } from './analytics';
+import type { TimerDisplay } from './contestTimer';
+import type { SubmissionHistory } from './history';
 const fs = require('fs');
-
-let currentProblemUrl = '';
-
-export function setProblemUrl(url: string) {
-    currentProblemUrl = url;
-}
 
 export interface ProblemMeta {
     title?: string;
+    subtitle?: string;
+    timeLimitMs?: number;
+    onLimitChanged?: (limit?: number) => void;
     url?: string;
     cppPath?: string;
-    submitUrl?: string;
+    submit?: (code: string) => Promise<void>;
+    verdict?: Verdict;
     onSamplesChanged?: (samples: any[]) => void;
 }
 
@@ -38,6 +43,7 @@ async function resolveCppDocument(
             const opened = await vscode.workspace.openTextDocument(preferredPath);
             return { path: opened.uri.fsPath, doc: opened };
         }
+        return null;
     }
 
     const active = vscode.window.activeTextEditor;
@@ -56,12 +62,51 @@ async function resolveCppDocument(
 }
 
 export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
+    public history?: SubmissionHistory;
+    public stressState?: vscode.Memento;
+    private stress?: StressPanel;
+    public compilerDiagnostics?: CompilerSettings['diagnostics'];
+    private batch?: { id: number; revision: number; compiler: CompilerSettings };
+
+    private buildOptions(batchId?: number) {
+        if (batchId !== undefined && this.batch?.id === batchId && this.batch.revision === this.revision) {
+            return this.batch.compiler;
+        }
+        const compiler = {
+            ...compilerSettings(vscode.workspace.getConfiguration('atcoderhelper')),
+            diagnostics: this.compilerDiagnostics
+        };
+        this.batch = batchId === undefined ? undefined : { id: batchId, revision: this.revision, compiler };
+        return compiler;
+    }
     public static readonly viewType = 'atcoderhelper.testcasesView';
+
+    private activeRun?: { controller: AbortController; id: number; revision: number };
+
+    public stopExecution() {
+        const run = this.activeRun;
+        if (run && !run.controller.signal.aborted) {
+            run.controller.abort();
+            void this._view?.webview.postMessage({ type: 'stopping', revision: String(run.revision), runId: run.id });
+        }
+    }
 
     private _view?: vscode.WebviewView;
     private _samples: any[] = [];
     private _meta: ProblemMeta = {};
+    private revision = 0;
     private _hasProblem = false;
+
+    private get defaultTimeLimit() {
+        return resolveLimit(undefined, vscode.workspace.getConfiguration('atcoderhelper').get('timeLimitMs'));
+    }
+
+    public refreshLimit() {
+        void this._view?.webview.postMessage({
+            type: 'limit', revision: String(this.revision),
+            timeLimitMs: resolveLimit(this._meta.timeLimitMs, this.defaultTimeLimit)
+        });
+    }
 
     public resolveWebviewView(webviewView: vscode.WebviewView) {
         this._view = webviewView;
@@ -72,6 +117,7 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
 
         webviewView.onDidDispose(() => {
             if (this._view === webviewView) {
+                this.stopExecution();
                 this._view = undefined;
             }
         });
@@ -79,8 +125,17 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
         this.render();
 
         webviewView.webview.onDidReceiveMessage(async (message) => {
-            const activeUrl = this._meta.url?.trim() || currentProblemUrl;
-            const activeSubmitUrl = this._meta.submitUrl?.trim() || '';
+            const activeUrl = this._meta.url?.trim() || '';
+            const revision = this.revision;
+            if (message.revision !== String(revision) || message.problemUrl !== activeUrl) {
+                return;
+            }
+            const reply = (payload: object) => {
+                if (revision === this.revision) {
+                    void webviewView.webview.postMessage({ ...payload, revision: String(revision) });
+                }
+            };
+            const submit = this._meta.submit;
             const preferredCppPath = this._meta.cppPath;
             const onSamplesChanged = this._meta.onSamplesChanged;
 
@@ -110,67 +165,131 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
             // =========================
             // SUBMIT - queue code, then auto-open submit page
             // =========================
-            if (message.type === 'submit') {
-                const target = await resolveCppDocument(preferredCppPath);
-
-                if (!target) {
-                    vscode.window.showErrorMessage('No cpp file open');
-                    webviewView.webview.postMessage({
-                        type: 'submit_error',
-                        error: 'No C++ file is currently open.'
-                    });
-                    return;
-                }
-
-                if (target.doc && target.doc.isDirty) {
-                    await target.doc.save();
-                }
-
-                const code = target.doc
-                    ? target.doc.getText()
-                    : fs.readFileSync(target.path, 'utf8');
-
+            if (message.type === 'timer_ready') {
+                reply({ type: 'timer', timer: this.timer });
+                return;
+            }
+            if (message.type === 'timer_menu') {
+                await vscode.commands.executeCommand('atcoderhelper.contestTimer');
+                return;
+            }
+            if (message.type === 'history_ready') {
+                this.refreshHistory();
+                return;
+            }
+            if (message.type === 'verdict_ready') {
+                reply({ type: 'verdict', verdict: this._meta.verdict });
+                return;
+            }
+            if (message.type === 'submit' && submit) {
                 try {
-                    // POST to our own server which will also open the submit page
-                    await axios.post('http://localhost:10043/submit', {
-                        type: 'submit',
-                        code,
-                        url: activeUrl,
-                        submitUrl: activeSubmitUrl
-                    });
-
-                    webviewView.webview.postMessage({
-                        type: 'submit_sent'
-                    });
-
-                    vscode.window.showInformationMessage(
-                        'Opening AtCoder submit page…'
-                    );
-                } catch (err: any) {
-                    webviewView.webview.postMessage({
-                        type: 'submit_error',
-                        error: err?.message || 'Failed to send submission.'
-                    });
-
-                    vscode.window.showErrorMessage(
-                        'Submit failed: ' + (err?.message || 'Unknown error')
-                    );
+                    const target = await resolveCppDocument(preferredCppPath);
+                    if (!target?.doc) {
+                        throw new Error('Linked file missing. Reimport the problem.');
+                    }
+                    if (target.doc.isDirty && !await target.doc.save()) {
+                        throw new Error('Save your solution before submitting.');
+                    }
+                    if (revision === this.revision) {
+                        await submit(target.doc.getText());
+                    }
+                } catch (err) {
+                    reply({ type: 'submit_error', error: err instanceof Error ? err.message : 'Submission failed.' });
                 }
                 return;
             }
 
-            // =========================
+            if (message.type === 'edit_limit') {
+                const override = this._meta.onLimitChanged;
+                const value = await vscode.window.showInputBox({
+                    title: override ? 'Local time limit for ' + this._meta.title : 'Default local time limit',
+                    value: String(resolveLimit(this._meta.timeLimitMs, this.defaultTimeLimit)),
+                    prompt: override
+                        ? 'Milliseconds per case. Clear to use the default (' + this.defaultTimeLimit + ' ms).'
+                        : 'Milliseconds per case for all problems without an override. Clear to reset.',
+                    validateInput: input => !input.trim() || (/^\d+$/.test(input.trim()) && validLimit(Number(input)))
+                        ? undefined : 'Enter a whole number from 1 to 600000 ms.'
+                });
+                if (value === undefined || this.revision !== revision) {
+                    return;
+                }
+                const limit = value.trim() ? Number(value) : undefined;
+                if (override) {
+                    this._meta.timeLimitMs = limit;
+                    override(limit);
+                } else {
+                    const config = vscode.workspace.getConfiguration('atcoderhelper');
+                    const target = config.inspect('timeLimitMs')?.workspaceValue !== undefined
+                        ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+                    await config.update('timeLimitMs', limit, target);
+                }
+                this.refreshLimit();
+                return;
+            }
+
             // RUN
             // =========================
-            if (message.type === 'run') {
+            if (message.type === 'stop') {
+                if (this.activeRun?.id === message.runId) {
+                    this.stopExecution();
+                }
+                return;
+            }
+            if (message.type === 'stress_ready') {
+                if (this.stress) {
+                    reply(this.stress.settings());
+                }
+                return;
+            }
+            if (message.type === 'stress_choose' && this.stress) {
                 try {
+                    if (message.role === 'generator' || message.role === 'reference') {
+                        reply(await this.stress.choose(message.role));
+                    }
+                } catch (err) {
+                    void vscode.window.showErrorMessage((err as Error).message);
+                }
+                return;
+            }
+            if (message.type === 'stress_save') {
+                const sample = this.stress?.takeFailure();
+                if (sample) {
+                    reply({ type: 'stress_sample', sample });
+                }
+                return;
+            }
+            const stressRun = message.type === 'stress_start';
+            if (message.type === 'run' || stressRun) {
+                const controller = new AbortController();
+                const signal = controller.signal;
+                this.stopExecution();
+                this.activeRun = { controller, id: message.runId, revision };
+                void vscode.commands.executeCommand('setContext', 'atcoderhelper.running', true);
+                const cancelled = (result?: { output?: string; durationMs?: number }) =>
+                    reply({ type: 'cancelled', index: message.index, actual: result?.output, durationMs: result?.durationMs });
+                try {
+                    const timeLimitMs = resolveLimit(message.timeLimitMs, this.defaultTimeLimit);
+                    const compiler = this.buildOptions(message.batchId);
+                    if (stressRun) {
+                        if (!this.stress) {
+                            throw new Error('Open a C++ solution first.');
+                        }
+                        await this.stress.start(message.seed, message.count, {
+                            signal, compiler, timeLimitMs: resolveLimit(this._meta.timeLimitMs, this.defaultTimeLimit),
+                            outputLimitMiB: vscode.workspace.getConfiguration('atcoderhelper').get<number>('outputLimitMiB')
+                        }, reply);
+                        return;
+                    }
                     const workspaceFolders = vscode.workspace.workspaceFolders;
                     const target = await resolveCppDocument(preferredCppPath);
 
-                    if (!workspaceFolders && !target) {
-                        webviewView.webview.postMessage({
+                    if (signal.aborted) {
+                        return cancelled();
+                    }
+                    if (!target) {
+                        reply({
                             type: 'compile_error',
-                            error: 'Open a folder or a .cpp file in VS Code first.',
+                            error: preferredCppPath ? 'Linked file missing. Reimport the problem.' : 'Open a .cpp file first.',
                             index: message.index
                         });
                         return;
@@ -178,22 +297,35 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
 
                     const folder = workspaceFolders
                         ? workspaceFolders[0].uri.fsPath
-                        : require('path').dirname(target!.path);
+                        : require('path').dirname(target.path);
 
-                    if (target?.doc && target.doc.isDirty) {
-                        await target.doc.save();
+                    const saveFailed = target.doc?.isDirty && (!await target.doc.save() || target.doc.isDirty);
+                    if (signal.aborted) {
+                        return cancelled();
+                    }
+                    if (saveFailed) {
+                        reply({ type: 'compile_error', index: message.index, error: 'Save the source file before running.' });
+                        return;
                     }
 
                     const result: any = await runCpp(
                         folder,
                         message.input,
-                        target?.path,
-                        { skipCompile: Boolean(message.skipCompile) }
+                        target.path,
+                        {
+                            signal, compiler, timeLimitMs,
+                            outputLimitMiB: vscode.workspace.getConfiguration('atcoderhelper').get<number>('outputLimitMiB'),
+                            onStderr: chunk => reply({ type: 'stderr', index: message.index, ...chunk })
+                        }
                     );
+
+                    if (result.type === 'cancelled') {
+                        return cancelled(result);
+                    }
 
                     // COMPILATION ERROR
                     if (!result.success && result.type === 'compile') {
-                        webviewView.webview.postMessage({
+                        reply({
                             type: 'compile_error',
                             error:
                                 result.error ||
@@ -203,11 +335,20 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
                         return;
                     }
 
+                    if (result.type === 'ole') {
+                        reply({
+                            type: 'ole', limitMiB: result.limitMiB,
+                            actual: result.output, cached: result.cached, durationMs: result.durationMs,
+                            index: message.index
+                        });
+                        return;
+                    }
+
                     // TLE
                     if (!result.success && result.type === 'tle') {
-                        webviewView.webview.postMessage({
-                            type: 'tle',
-                            durationMs: result.durationMs,
+                        reply({
+                            type: 'tle', timeLimitMs,
+                            cached: result.cached, durationMs: result.durationMs,
                             index: message.index
                         });
                         return;
@@ -215,11 +356,11 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
 
                     // RUNTIME ERROR (only on non-zero exit / signal / spawn failure)
                     if (!result.success && result.type === 'runtime') {
-                        webviewView.webview.postMessage({
+                        reply({
                             type: 'runtime_error',
                             actual: result.output || '',
                             error: result.error || 'Program terminated abnormally.',
-                            durationMs: result.durationMs,
+                            cached: result.cached, durationMs: result.durationMs,
                             index: message.index
                         });
                         return;
@@ -227,39 +368,73 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
 
                     const ok = judge(message.expected, result.output);
 
-                    webviewView.webview.postMessage({
+                    reply({
                         type: 'result',
                         ok,
                         actual: result.output,
-                        stderr: result.stderr || '',
-                        durationMs: result.durationMs,
+                        cached: result.cached, durationMs: result.durationMs,
                         index: message.index
                     });
                 } catch (err: any) {
-                    webviewView.webview.postMessage({
+                    if (stressRun) {
+                        reply({ type: 'stress_done', status: signal.aborted ? 'cancelled' : 'error', passed: 0, reason: err.message });
+                        return;
+                    }
+                    if (signal.aborted) {
+                        return cancelled();
+                    }
+                    reply({
                         type: 'runtime_error',
                         actual: '',
                         error: err?.message || 'Unexpected error while running testcase.',
                         index: message.index
                     });
+                } finally {
+                    if (this.activeRun?.controller === controller) {
+                        this.activeRun = undefined;
+                        void vscode.commands.executeCommand('setContext', 'atcoderhelper.running', false);
+                    }
                 }
             }
         });
     }
 
-    public async showProblem(samples: any[], meta?: ProblemMeta) {
-        this._samples = Array.isArray(samples) ? samples : [];
-        this._meta = meta || {};
+    private timer?: TimerDisplay;
+
+    public updateTimer(timer?: TimerDisplay) {
+        this.timer = timer;
+        void this._view?.webview.postMessage({ type: 'timer', timer, revision: String(this.revision) });
+    }
+
+    public refreshHistory() {
+        const task = normalizeTaskUrl(this._meta.url ?? '');
+        const entries = this.history?.entries ?? [];
+        void this._view?.webview.postMessage({
+            type: 'history', revision: String(this.revision),
+            task, entries: entries.map(row => ({ ...row, group: verdictGroup(row) })),
+            report: submissionReport(entries, task)
+        });
+    }
+
+    public updateVerdict(key: string, verdict: Verdict) {
+        if (normalizeTaskUrl(this._meta.url ?? '') !== key) {
+            return;
+        }
+        this._meta.verdict = verdict;
+        void this._view?.webview.postMessage({
+            type: 'verdict', verdict, revision: String(this.revision)
+        });
+    }
+
+    public showProblem(samples: any[], meta: ProblemMeta, focus: boolean) {
+        this.stopExecution();
+        this._samples = samples;
+        this._meta = meta;
+        this.stress = this.stressState && meta.cppPath ? new StressPanel(this.stressState, meta.cppPath) : undefined;
         this._hasProblem = true;
-
-        const wasResolved = Boolean(this._view);
-        await vscode.commands.executeCommand(
-            'atcoderhelper.testcasesView.focus'
-        );
-
-        if (wasResolved && this._view) {
-            this.render();
-            this._view.show?.(false);
+        this.render();
+        if (focus) {
+            void vscode.commands.executeCommand('atcoderhelper.testcasesView.focus');
         }
     }
 
@@ -268,20 +443,16 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
             return;
         }
         const title = this._meta.title?.trim() || (this._hasProblem ? 'Testcases' : 'AtCoder Companion');
-        const url = this._meta.url?.trim() || currentProblemUrl;
+        const url = this._meta.url?.trim() || '';
         this._view.webview.html = getHtml(this._samples, {
             title,
             url,
+            subtitle: this._meta.subtitle,
+            timeLimitMs: resolveLimit(this._meta.timeLimitMs, this.defaultTimeLimit),
+            revision: ++this.revision,
             hasProblem: this._hasProblem
         });
     }
 }
 
 export const testcaseSidebar = new TestcaseSidebarProvider();
-
-export async function openTestcasePanel(
-    samples: any[],
-    meta?: ProblemMeta
-) {
-    await testcaseSidebar.showProblem(samples, meta);
-}

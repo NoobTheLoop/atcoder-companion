@@ -1,0 +1,85 @@
+import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { clearBuildCache } from '../buildCache';
+import { compilerArgs, CompilerSettings } from '../compiler';
+import { runCpp } from '../runner';
+import { stressTest } from '../stress';
+
+suite('Compiler configuration', function () {
+    this.timeout(30000);
+    let dir: string;
+    let source: string;
+    setup(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compiler options '));
+        source = path.join(dir, 'A.cpp');
+        fs.writeFileSync(source, [
+            '#include <cstdio>',
+            '#ifndef VALUE',
+            '#define VALUE 1',
+            '#endif',
+            'int main(){ int unused;',
+            '#ifdef LOCAL',
+            'std::printf("debug ");',
+            '#elif defined(NDEBUG)',
+            'std::printf("release ");',
+            '#endif',
+            'std::printf("%ld %d", __cplusplus, VALUE); }'
+        ].join('\n'));
+    });
+    teardown(() => {
+        clearBuildCache();
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+    const run = (compiler: CompilerSettings = {}): Promise<any> => runCpp(dir, '', source, { compiler });
+
+    test('maps presets and keeps arguments separate', () => {
+        assert.deepEqual(compilerArgs().slice(0, 2), ['-std=c++17', '-O0']);
+        assert.deepEqual(compilerArgs({ buildPreset: 'Debug' }).slice(1, 4), ['-O0', '-g', '-DLOCAL']);
+        assert.deepEqual(compilerArgs({ buildPreset: 'Release' }).slice(1, 3), ['-O2', '-DNDEBUG']);
+        assert.deepEqual(compilerArgs({ optimization: 'O3', compilerFlags: ['-I', dir] }).slice(1, 4), ['-O3', '-I', dir]);
+        for (const flag of ['-o', '-c', '-M', '-E', '-std=c++17', '-O2', '@options', '-I']) {
+            assert.throws(() => compilerArgs({ compilerFlags: [flag] }));
+        }
+    });
+
+    test('switches standards, macros, optimization and presets without stale cache hits', async () => {
+        const first = await run();
+        assert.equal(first.output, '201703 1');
+        assert.equal((await run()).cached, true);
+        const debug = await run({ buildPreset: 'Debug', cppStandard: 'c++20' });
+        assert.equal(debug.output, 'debug 202002 1');
+        assert.equal(debug.cached, false);
+        const release = await run({ buildPreset: 'Release' });
+        assert.equal(release.output, 'release 201703 1');
+        const custom = { optimization: 'O3', compilerFlags: ['-DVALUE=44'] };
+        assert.equal((await run(custom)).output, '201703 44');
+        assert.equal((await run(custom)).cached, true);
+        assert.equal((await run({ ...custom, optimization: 'O2' })).cached, false);
+        assert.equal((await run({ optimization: 'O2', compilerFlags: ['-DVALUE=45'] })).output, '201703 45');
+    });
+
+    test('reports warnings and refuses to run stale output after compiler errors', async () => {
+        let warnings = '';
+        const result = await run({ compilerFlags: ['-Wall', '-Wextra'], diagnostics: (_, text) => { warnings += text; } });
+        assert.equal(result.success, true);
+        assert.match(warnings, /unused/);
+        assert.equal((await run({ compilerPath: path.join(dir, 'missing') })).type, 'compile');
+        assert.equal((await run({ compilerFlags: ['-fno-such-flag-123'] })).type, 'compile');
+        assert.equal((await run({ compilerFlags: ['-dumpversion'] })).type, 'compile');
+        assert.equal((await run()).cached, false);
+        assert.ok(!fs.readdirSync(dir).some(file => file.startsWith('.atcoder-')));
+    });
+
+    test('passes flags to every stress program', async () => {
+        const generator = path.join(dir, 'generator.cpp');
+        const reference = path.join(dir, 'brute.cpp');
+        for (const file of [source, generator, reference]) {
+            fs.writeFileSync(file, '#include <cstdio>\nint main(){printf("%d", VALUE);}\n');
+        }
+        const result = await stressTest({ generator, reference, solution: source, count: 2, seed: 1 },
+            { compiler: { compilerFlags: ['-DVALUE=15'] } }, () => {});
+        assert.equal(result.status, 'passed');
+    });
+});

@@ -127,26 +127,49 @@
     // =========================
     // SEND PROBLEM TO VSCODE (RUNS ON EVERY ICON CLICK)
     // =========================
-    async function sendProblemToVSCode() {
-        const isTaskPage =
-            Boolean(document.getElementById('task-statement')) ||
-            /\/contests\/[^/]+\/tasks\/[^/]+/.test(location.pathname);
+    function contestTimes() {
+        // Prefer AtCoder's original offset-aware ISO times over localized display text.
+        const scripts = document.querySelectorAll('script:not([src])');
+        let times;
+        for (const script of scripts) {
+            const match = script.textContent.match(/var\s+startTime\s*=\s*moment\(["']([^"']+)["']\);?\s*var\s+endTime\s*=\s*moment\(["']([^"']+)["']\)/);
+            if (match) {
+                times = match.slice(1);
+                break;
+            }
+        }
+        times ??= Array.from(document.querySelectorAll('.contest-duration time'),
+            node => node.getAttribute('datetime') || node.textContent.trim());
+        if (times.length !== 2 || !times.every(value => /(?:Z|[+-]\d\d:?\d\d)$/.test(value))) {
+            return;
+        }
+        const [start, end] = times.map(value => Date.parse(value.replace(' ', 'T').replace(/([+-]\d\d)(\d\d)$/, '$1:$2')));
+        return Number.isFinite(start) && Number.isFinite(end) && start < end ? { start, end } : undefined;
+    }
 
-        if (!isTaskPage) {
-            console.log('Not an AtCoder task page; skipping problem parse.');
+    async function sendProblemToVSCode() {
+        const task = /^\/contests\/[\w-]+\/tasks\/[\w-]+\/?$/.test(location.pathname);
+        const overview = /^\/contests\/[\w-]+(?:\/tasks)?\/?$/.test(location.pathname);
+        if (!task && !overview) {
             return;
         }
 
         try {
-            const data = {
+            const schedule = contestTimes();
+            if (overview && !schedule) {
+                alert('Could not read the contest schedule on this page.');
+                return;
+            }
+            const data = overview ? { url: location.href, schedule } : {
                 title: getProblemTitle(),
                 url: location.href,
+                schedule,
                 samples: getSamples()
             };
 
             console.log('SENDING PROBLEM', data);
 
-            const response = await fetch('http://localhost:10043/', {
+            const response = await fetch('http://localhost:10043/' + (overview ? 'contest' : ''), {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
@@ -155,8 +178,14 @@
             });
 
             const result = await response.json();
+            if (overview && !response.ok) {
+                alert(result.error || 'Update AtCoder Companion in VS Code to use the contest timer.');
+            }
             console.log('PROBLEM SENT', result);
         } catch (err) {
+            if (overview) {
+                alert('Open VS Code with the latest AtCoder Companion extension and try again.');
+            }
             console.log('FAILED TO SEND PROBLEM', err);
         }
     }

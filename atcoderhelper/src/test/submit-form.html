@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Offline submission checks</title>
+<pre></pre>
+<script>
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function run(mode) {
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const doc = frame.contentDocument;
+    doc.body.innerHTML = `<form action="/submit">
+        <select name="data.TaskScreenName"><option value="demo_a">A</option><option value="demo_b">B</option></select>
+        <select name="data.LanguageId"><option value="1">C++ 23 GCC</option><option value="2">Other</option></select>
+        <textarea id="plain-textarea"></textarea>
+        <button id="submit" type="submit" disabled>Submit</button>
+    </form>`;
+    const button = doc.querySelector('button');
+    const response = doc.createElement('input');
+    response.type = 'hidden';
+    response.name = 'cf-turnstile-response';
+    if (mode !== 'late' && mode !== 'missing') button.before(response);
+    if (mode !== 'pending') response.value = 'fixture';
+    const events = [];
+    doc.addEventListener('submit', e => { e.preventDefault(); events.push('submit'); });
+    doc.addEventListener('companion-waiting', () => events.push('waiting'));
+    doc.addEventListener('companion-blocked', () => events.push('blocked'));
+    if (['ready', 'pending', 'late', 'missing'].includes(mode)) button.disabled = false;
+    const script = doc.createElement('script');
+    script.dataset.code = 'int main() {}';
+    script.dataset.url = 'https://atcoder.jp/contests/demo/tasks/demo_a';
+    script.dataset.deadline = String(Date.now() + (mode === 'expired' ? -1 : 60000));
+    script.src = new URL('../../../web/inject.js', location.href);
+    await new Promise((resolve, reject) => {
+        script.onload = resolve;
+        script.onerror = reject;
+        doc.head.append(script);
+    });
+    await delay(20);
+    if (mode === 'pending') response.value = 'fixture';
+    if (mode === 'late') button.before(response);
+    if (mode === 'reset') response.value = '';
+    await delay(10);
+    if (mode === 'edited') doc.querySelector('textarea').value = 'edited';
+    if (mode === 'task') doc.querySelector('select').value = 'demo_b';
+    if (mode === 'language') doc.querySelectorAll('select')[1].value = '2';
+    if (mode === 'manual') doc.querySelector('form').requestSubmit();
+    if (mode === 'leave') frame.contentWindow.dispatchEvent(new Event('pagehide'));
+    button.disabled = false;
+    await delay(10);
+    button.disabled = true;
+    button.disabled = false;
+    await delay(10);
+    frame.remove();
+    return events.join(',');
+}
+(async () => {
+    const cases = { ready:'submit', delayed:'waiting,submit', manual:'waiting,submit',
+        expired:'blocked', edited:'waiting,blocked', task:'waiting,blocked',
+        language:'waiting,blocked', leave:'waiting', pending:'waiting,submit',
+        late:'waiting,submit', missing:'waiting', reset:'waiting' };
+    for (const [mode, expected] of Object.entries(cases)) {
+        const actual = await run(mode);
+        document.querySelector('pre').textContent += mode + (actual === expected ? ' PASS' : ' FAIL ' + actual) + '\n';
+    }
+})().catch(e => document.querySelector('pre').textContent += String(e));
+</script>
