@@ -1,0 +1,98 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Offline sample parser checks</title>
+<pre></pre>
+<script>
+// Checks web/samples.js against AtCoder's two statement layouts. Open in Chrome, Edge
+// or Brave, or run headless:
+//   msedge --headless=new --virtual-time-budget=60000 --dump-dom file:///.../samples.html
+const copy = '<span class="btn btn-default btn-sm btn-copy">Copy</span>';
+const words = {
+    en: { statement: 'Problem Statement', input: 'Input', output: 'Output', sin: 'Sample Input', sout: 'Sample Output' },
+    ja: { statement: '問題文', input: '入力', output: '出力', sin: '入力例', sout: '出力例' }
+};
+
+// Current layout: each heading sits inside its <section>.
+function inside(w, n) {
+    const part = (h3, body) => `<div class="part"><section><h3>${h3}</h3>${body}</section></div>`;
+    return part(w.statement, '<p>Sum the numbers.</p>')
+        + `<div class="io-style">${part(w.input, '<pre><var>N</var>\n<var>A_1</var></pre>')}${part(w.output, '<p>-</p>')}</div>`
+        + part(`${w.sin} ${n(1)} ${copy}`, '<pre id="pre-sample0">3\n1 2 3\n</pre>')
+        + part(`${w.sout} ${n(1)} ${copy}`, '<pre id="pre-sample1">6\n</pre><p>1+2+3 = 6.</p>')
+        + part(`${w.sin} ${n(2)} ${copy}`, '<pre id="pre-sample2">1\n5\n</pre>')
+        + part(`${w.sout} ${n(2)} ${copy}`, '<pre id="pre-sample3">5\n</pre>');
+}
+
+// Older layout: the heading sits just before its <section>.
+function before(w, n) {
+    const part = (h3, body) => `<div class="part"><h3>${h3}</h3><section>${body}</section></div>`;
+    return part(w.statement, '<p>Sum the numbers.</p>')
+        + part(w.input, '<pre><var>N</var>\n<var>A_1</var></pre>')
+        + part(w.output, '<p>-</p>')
+        + part(`${w.sin} ${n(1)}`, '<pre class="prettyprint linenums">3\n1 2 3\n</pre>')
+        + part(`${w.sout} ${n(1)}`, '<pre class="prettyprint linenums">6\n</pre><p>1+2+3 = 6.</p>')
+        + part(`${w.sin} ${n(2)}`, '<pre class="prettyprint linenums">1\n5\n</pre>')
+        + part(`${w.sout} ${n(2)}`, '<pre class="prettyprint linenums">5\n</pre>');
+}
+
+const ascii = i => String(i);
+const wide = i => String.fromCharCode(0xff10 + i);
+const expected = JSON.stringify([{ input: '3\n1 2 3\n', output: '6\n' }, { input: '1\n5\n', output: '5\n' }]);
+
+function page(layout, shown) {
+    // Both languages are present on the page; the hidden one holds different numbers.
+    const other = shown === 'en' ? 'ja' : 'en';
+    const decoy = layout(words[other], ascii).replace(/3\n1 2 3/g, '9\n9 9 9');
+    return `<div id="task-statement"><span class="lang">
+        <span class="lang-${shown}">${layout(words[shown], shown === 'ja' ? wide : ascii)}</span>
+        <span class="lang-${other}" style="display:none">${decoy}</span></span></div>`;
+}
+
+async function run(html, read = samples => samples.getSamples()) {
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const doc = frame.contentDocument;
+    doc.body.innerHTML = html;
+    const script = doc.createElement('script');
+    script.src = new URL('../../../web/samples.js', location.href);
+    await new Promise((resolve, reject) => {
+        script.onload = resolve;
+        script.onerror = reject;
+        doc.head.append(script);
+    });
+    const result = JSON.stringify(read(frame.contentWindow.atcoderSamples));
+    frame.remove();
+    return result;
+}
+
+(async () => {
+    const cases = {
+        'inside en': page(inside, 'en'), 'inside ja': page(inside, 'ja'),
+        'before en': page(before, 'en'), 'before ja': page(before, 'ja'),
+        'before ja only': `<div id="task-statement">${before(words.ja, wide)}</div>`
+    };
+    for (const [name, html] of Object.entries(cases)) {
+        const actual = await run(html);
+        document.querySelector('pre').textContent += name + (actual === expected ? ' PASS' : ' FAIL ' + actual) + '\n';
+    }
+    // The limit sits in the header above the statement. Statement text never counts.
+    const header = text => `<span class="h2">A - Demo</span><hr><p>${text}</p>`
+        + `<div id="task-statement"><p>Time Limit: 9 sec is mentioned in this statement.</p></div>`;
+    const limits = {
+        'limit en sec': [header('Time Limit: 2 sec / Memory Limit: 1024 MiB'), 2000],
+        'limit ja sec': [header('実行時間制限: 2 sec / メモリ制限: 1024 MiB'), 2000],
+        'limit decimal': [header('Time Limit: 2.5 sec / Memory Limit: 1024 MiB'), 2500],
+        'limit ja old': [header('実行時間制限 : 3sec / メモリ制限 : 256MB'), 3000],
+        'limit en ms': [header('Time Limit: 5250 ms / Memory Limit: 1024 MiB'), 5250],
+        'limit ja ms': [header('実行時間制限: 1500 ミリ秒 / メモリ制限: 1024 MiB'), 1500],
+        'limit ja 秒': [header('実行時間制限: 4 秒 / メモリ制限: 1024 MiB'), 4000],
+        'limit missing': [`<div id="task-statement"><p>Time Limit: 9 sec</p></div>`, undefined]
+    };
+    for (const [name, [html, ms]] of Object.entries(limits)) {
+        const actual = await run(html, samples => samples.getTimeLimit() ?? null);
+        const want = JSON.stringify(ms ?? null);
+        document.querySelector('pre').textContent += name + (actual === want ? ' PASS' : ' FAIL ' + actual) + '\n';
+    }
+    document.querySelector('pre').textContent += 'DONE\n';
+})().catch(e => document.querySelector('pre').textContent += String(e));
+</script>

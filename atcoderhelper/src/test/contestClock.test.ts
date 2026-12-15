@@ -1,7 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runInNewContext } from 'node:vm';
+import { createContext, runInContext } from 'node:vm';
 import { clockReading, contestId, isSchedule, practiceTimer, togglePause } from '../contestClock';
 
 suite('Contest timer', () => {
@@ -38,9 +38,9 @@ suite('Contest timer', () => {
         }
     });
     function click(pathname: string, script = '', dates: string[] = []) {
-        let sent: { url: string; data: { schedule?: unknown; samples?: unknown } } | undefined;
-        const source = readFileSync(join(__dirname, '../../../web/content.js'), 'utf8');
-        runInNewContext(source, {
+        let sent: { type: string; url?: string; schedule?: unknown; samples?: unknown } | undefined;
+        const web = (file: string) => readFileSync(join(__dirname, '../../../web', file), 'utf8');
+        const context = createContext({
             location: { pathname, href: 'https://atcoder.jp' + pathname },
             document: {
                 getElementById: () => null, querySelector: () => null,
@@ -48,25 +48,29 @@ suite('Contest timer', () => {
                     : q === '.contest-duration time' ? dates.map(textContent => ({ textContent, getAttribute: () => null })) : []
             },
             alert: () => {},
-            fetch: async (url: string, init: { body: string }) => {
-                sent = { url, data: JSON.parse(init.body) };
-                return { ok: true, json: () => ({}) };
-            }
+            // The page only messages the extension's worker, which adds the tab's URL.
+            chrome: { runtime: { sendMessage: async (message: object) => {
+                sent = JSON.parse(JSON.stringify(message)); // messages are serialized
+                return { ok: true };
+            } } }
         });
+        runInContext(web('samples.js'), context);
+        runInContext(web('content.js'), context);
+        assert.equal(sent?.url, undefined);
         return sent;
     }
     test('overview sends only a schedule with the correct UTC offset', () => {
         const sent = click('/contests/abc350', 'var startTime = moment("2024-04-20T21:00:00+09:00"); var endTime = moment("2024-04-20T22:40:00+09:00");');
-        assert.equal(sent?.url, 'http://localhost:10043/contest');
-        assert.deepEqual(sent?.data.schedule, timer);
-        assert.equal(sent?.data.samples, undefined);
+        assert.equal(sent?.type, 'companionContest');
+        assert.deepEqual(sent?.schedule, timer);
+        assert.equal(sent?.samples, undefined);
         assert.equal(click('/contests/abc350/tasks', '', ['2024-04-20 21:00:00', '2024-04-20 22:40:00']), undefined);
     });
     test('tasks use visible dates as fallback and still import without a schedule', () => {
         const path = '/contests/abc350/tasks/abc350_a';
         const sent = click(path, '', ['2024-04-20 21:00:00+0900', '2024-04-20 22:40:00+0900']);
-        assert.equal(sent?.url, 'http://localhost:10043/');
-        assert.deepEqual(sent?.data.schedule, timer);
-        assert.deepEqual(click(path)?.data.samples, []);
+        assert.equal(sent?.type, 'companionImport');
+        assert.deepEqual(sent?.schedule, timer);
+        assert.deepEqual(click(path)?.samples, []);
     });
 });

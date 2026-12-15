@@ -3,14 +3,13 @@ import * as vscode from 'vscode';
 
 import express = require('express');
 
-import cors = require('cors');
-
 import { testcaseSidebar, TestcaseSidebarProvider } from './panel';
 import { ContestTimer } from './contestTimer';
 import { contestId, isSchedule } from './contestClock';
 import { presets } from './compiler';
 import { clearBuildCache } from './buildCache';
 import { VerdictTracker } from './verdicts';
+import { guard, isSamples, jsonErrors, notFound, serve, serverConfig, ServerState } from './server';
 import { SubmissionHistory } from './history';
 import { createSolution, templateFile } from './cppTemplate';
 import { problemName, ProblemSession, Sample, SessionStore } from './sessions';
@@ -78,9 +77,11 @@ export function activate(
 
     const standalone = new Map<string, Sample[]>();
     let displayedFile: string | undefined;
+    let displayedTask: string | undefined;
 
     function display(session: ProblemSession, folder: string, focus: boolean) {
         displayedFile = path.join(folder, session.filename);
+        displayedTask = session.url;
         testcaseSidebar.showProblem(session.samples, {
             title: problemName(session.url, session.title),
             subtitle: session.title.replace(/^\S+\s+-\s+/, ''),
@@ -89,8 +90,13 @@ export function activate(
             submit: code => submit(session.url, code),
             verdict: tracker.get(session.url) ?? history.latest(session.url),
             timeLimitMs: session.timeLimitMs,
+            importedTimeLimitMs: session.importedTimeLimitMs,
             onLimitChanged: limit => sessions.updateLimit(session.url, limit),
-            onSamplesChanged: samples => sessions.updateSamples(session.url, samples)
+            onSamplesChanged: samples => sessions.updateSamples(session.url, samples),
+            tracking: {
+                mayHaveSubmitted: () => tracker.mayHaveSubmitted(session.url),
+                cancel: () => tracker.cancel(session.url)
+            }
         }, focus);
     }
 
@@ -112,6 +118,7 @@ export function activate(
             display(session, folder, false);
         } else {
             displayedFile = file;
+            displayedTask = undefined;
             testcaseSidebar.showProblem(standalone.get(file) ?? [], {
                 title: path.basename(file),
                 cppPath: file,
@@ -143,6 +150,29 @@ export function activate(
             }
         ),
         vscode.commands.registerCommand('atcoderhelper.stopExecution', () => testcaseSidebar.stopExecution()),
+        vscode.commands.registerCommand('atcoderhelper.resetSamples', async () => {
+            const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+            const session = displayedTask ? sessions.get(displayedTask) : undefined;
+            if (!session || !folder) {
+                void vscode.window.showInformationMessage('Open an imported AtCoder task first.');
+                return;
+            }
+            if (!session.imported) {
+                void vscode.window.showInformationMessage('Import this task from AtCoder again, then reset its samples.');
+                return;
+            }
+            const changed = JSON.stringify(session.samples) !== JSON.stringify(session.imported);
+            if (changed && await vscode.window.showWarningMessage(
+                'Replace your ' + session.samples.length + ' test case(s) with the ' + session.imported.length
+                    + ' sample(s) from AtCoder? Your edits will be lost.',
+                { modal: true }, 'Reset Samples') !== 'Reset Samples') {
+                return;
+            }
+            const reset = sessions.resetSamples(session.url);
+            if (reset) {
+                display(reset, folder, false);
+            }
+        }),
         vscode.commands.registerCommand('atcoderhelper.openTestcases', () => {
             vscode.commands.executeCommand('atcoderhelper.testcasesView.focus');
         })
@@ -221,9 +251,9 @@ export function activate(
     const app =
         express();
 
-    app.use(cors());
+    app.use(guard);
 
-    app.use(express.json());
+    app.use(express.json({ limit: '10mb' }));
 
     // =========================
     // TEST ROUTE
@@ -274,24 +304,6 @@ export function activate(
         res.sendStatus(tracker.reconcile(url, history.latest(url), req.body) ? 204 : 409);
     });
 
-    // BROWSER SENDS SESSION LIST
-    // =========================
-    app.get(
-
-        '/sessions',
-
-        (req: any, res: any) => {
-
-            const list = Array.from(sessions.values()).map((s) => ({
-                title: problemName(s.url, s.title),
-                url: s.url,
-                sampleCount: s.samples.length
-            }));
-
-            res.json(list);
-        }
-    );
-
     // =========================
     // RECEIVE PROBLEM FROM BROWSER
     // =========================
@@ -308,6 +320,10 @@ export function activate(
 
                 if (typeof data?.url !== 'string' || !/^https:\/\/atcoder\.jp\/contests\/[\w-]+\/tasks\/[\w-]+\/?(?:[?#].*)?$/.test(data.url)) {
                     res.status(400).json({ error: 'Expected an AtCoder task URL' });
+                    return;
+                }
+                if (!isSamples(data.samples)) {
+                    res.status(400).json({ error: 'Samples must be a list of { input, output } text pairs.' });
                     return;
                 }
 
@@ -373,8 +389,7 @@ export function activate(
                 await vscode.window.showTextDocument(doc);
 
                 timer.follow(data.url, data.schedule);
-                const session = sessions.open(data.url, rawTitle, filename,
-                    Array.isArray(data.samples) ? data.samples : []);
+                const session = sessions.open(data.url, rawTitle, filename, data.samples, data.timeLimitMs);
                 display(session, folder, true);
                 await sessions.flush();
                 res.json({
@@ -397,11 +412,20 @@ export function activate(
     // =========================
     // START SERVER
     // =========================
-    const server = app.listen(10043, 'localhost');
-    server.on('error', () => {
-        void vscode.window.showErrorMessage('AtCoder Companion could not listen on localhost:10043. Check other VS Code windows.');
-    });
-    context.subscriptions.push({ dispose: () => server.close() });
+    app.use(notFound);
+    app.use(jsonErrors);
+
+    const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 80);
+    const address = 'localhost:' + serverConfig.port;
+    const showState = (state: ServerState) => {
+        status.text = state === 'listening' ? '$(plug) AtCoder' : '$(debug-disconnect) AtCoder';
+        status.tooltip = state === 'listening'
+            ? 'AtCoder Companion is listening on ' + address + ' for the browser extension.'
+            : 'Another VS Code window is using ' + address + ', so imports go there. '
+                + 'This window takes over when that one closes.';
+        status.show();
+    };
+    context.subscriptions.push(status, serve(app, showState));
 }
 
 export async function deactivate() {

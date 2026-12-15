@@ -1,8 +1,8 @@
 {
   "name": "atcoderhelper",
   "displayName": "atcoder-helper",
-  "description": "help",
-  "version": "0.0.21",
+  "description": "Import AtCoder tasks, run C++ solutions against samples and stress tests, and track your submission verdicts in VS Code.",
+  "version": "0.1.0",
   "engines": {
     "vscode": "^1.120.0"
   },
@@ -10,7 +10,7 @@
     "Other"
   ],
   "activationEvents": [
-    "*"
+    "onStartupFinished"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -53,6 +53,11 @@
           "command": "atcoderhelper.clearBuildCache",
           "when": "view == atcoderhelper.testcasesView",
           "group": "build@1"
+        },
+        {
+          "command": "atcoderhelper.resetSamples",
+          "when": "view == atcoderhelper.testcasesView",
+          "group": "samples@0"
         },
         {
           "command": "atcoderhelper.chooseCppTemplate",
@@ -108,6 +113,11 @@
         "icon": "$(gear)"
       },
       {
+        "command": "atcoderhelper.resetSamples",
+        "category": "AtCoder Companion",
+        "title": "Reset Samples from AtCoder"
+      },
+      {
         "command": "atcoderhelper.openTestcases",
         "title": "AtCoder Companion: Open Testcases Sidebar"
       },
@@ -134,16 +144,16 @@
         "atcoderhelper.cppStandard": {
           "order": 5,
           "type": "string",
-          "enum": ["c++17", "c++20", "c++23"],
+          "enum": ["c++17", "c++20", "c++23", "gnu++17", "gnu++20", "gnu++23"],
           "default": "c++17",
-          "description": "C++ language standard for local builds. Does not change the AtCoder submission language."
+          "description": "C++ language standard for local builds. The gnu++ variants also enable GCC extensions. Does not change the AtCoder submission language."
         },
         "atcoderhelper.optimization": {
           "order": 6,
           "type": "string",
           "enum": ["O0", "O1", "O2", "O3", "Og", "Os"],
-          "default": "O0",
-          "description": "Compiler optimization for the Custom preset. Debug uses O0 and Release uses O2."
+          "default": "O2",
+          "description": "Compiler optimization for the Custom preset (default O2, like AtCoder). Debug uses O0 and Release uses O2."
         },
         "atcoderhelper.compilerPath": {
           "type": "string",
@@ -158,7 +168,7 @@
           "order": 8,
           "scope": "machine",
           "default": [],
-          "markdownDescription": "Additional arguments for all local builds. Add one item per argument, for example `-Wall`, `-Wextra` or `-DLOCAL`. Use separate items for `-I` and its directory. Warnings appear in **Output → AtCoder C++**."
+          "markdownDescription": "Additional arguments for all local builds. Add one item per argument, for example `-Wall`, `-Wextra` or `-DLOCAL`. Use separate items for `-I` and its directory. On Windows with MinGW, add `-Wl,--stack,268435456` for a 256 MiB stack if deep recursion crashes. Warnings appear in **Output → AtCoder C++**."
         },
         "atcoderhelper.cppTemplatePath": {
           "type": "string",
@@ -181,7 +191,7 @@
           "default": 2000,
           "minimum": 1,
           "maximum": 600000,
-          "description": "Default local execution time per test case in milliseconds. Compilation time is excluded."
+          "description": "Local execution time per test case in milliseconds when the task has no time limit imported from AtCoder and no override. Compilation time is excluded."
         }
       }
     }
@@ -192,10 +202,12 @@
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src",
-    "test": "vscode-test"
+    "test": "vscode-test",
+    "test:unit": "mocha --ui tdd \"out/test/*.test.js\" --exclude \"out/test/extension.test.js\"",
+    "test:browser": "node test-browser.cjs",
+    "check": "npm run compile && npm run lint && node test-verdicts.cjs && node --test src/test/background.cjs && npm run test:unit && npm run test:browser"
   },
   "devDependencies": {
-    "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/mocha": "^10.0.10",
     "@types/node": "^22.19.19",
@@ -207,8 +219,6 @@
     "typescript-eslint": "^8.56.1"
   },
   "dependencies": {
-    "axios": "^1.16.1",
-    "cors": "^2.8.6",
     "express": "^5.2.1"
   }
 }

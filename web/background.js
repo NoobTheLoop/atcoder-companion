@@ -25,11 +25,28 @@ async function relayVerdict(base, message) {
         body: JSON.stringify(message), signal: AbortSignal.timeout(6000)
     });
     if (!res.ok) return res.status === 409 ? 'expired' : 'offline';
-    if (status === 'waiting') return 'ok';
+    if (status === 'waiting' || status === 'submitting') return 'ok';
     const pending = status === 'confirming' || /^(WJ|WR|Judging|\d+ \/ \d+)$/.test(status);
     const active = await forwardTracking({ token, url, id, status, sent, before, stop: !pending })
         .catch(() => false);
     return active && pending ? 'tracking' : 'ok';
+}
+
+// Imports reach VS Code only through this worker, so the local server can accept
+// nothing but this extension's origin. Endpoints are fixed and the task URL comes
+// from the sending tab, not from the message.
+async function sendToVSCode(base, endpoint, body) {
+    try {
+        const res = await fetch(base + endpoint, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body), signal: AbortSignal.timeout(15000)
+        });
+        if (res.ok) return { ok: true };
+        const data = await res.json().catch(() => ({}));
+        return { ok: false, error: typeof data.error === 'string' ? data.error : 'VS Code rejected the request (' + res.status + ').' };
+    } catch {
+        return { ok: false, error: 'Could not reach VS Code. Open a folder in VS Code with AtCoder Companion installed, then try again.' };
+    }
 }
 
 chrome.action.onClicked.addListener(async (tab) => {
@@ -43,7 +60,7 @@ chrome.action.onClicked.addListener(async (tab) => {
     try {
         await chrome.scripting.executeScript({
             target: { tabId: tab.id },
-            files: ['content.js']
+            files: ['samples.js', 'content.js']
         });
     } catch (err) {
         console.log('Failed to inject content script:', err);
@@ -51,9 +68,19 @@ chrome.action.onClicked.addListener(async (tab) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (!sender.url?.startsWith('https://atcoder.jp/contests/')) return;
+    if (sender.id !== chrome.runtime.id || !sender.url?.startsWith('https://atcoder.jp/contests/')) return;
     const base = 'http://localhost:10043/';
-    if (message.type === 'companionClaim') {
+    if (message.type === 'companionImport' || message.type === 'companionContest') {
+        const page = new URL(sender.url).pathname;
+        if (message.type === 'companionImport' && /^\/contests\/[\w-]+\/tasks\/[\w-]+\/?$/.test(page)) {
+            const { title, samples, schedule, timeLimitMs } = message;
+            sendToVSCode(base, '', { url: sender.url, title, samples, schedule, timeLimitMs }).then(respond);
+        } else if (message.type === 'companionContest' && /^\/contests\/[\w-]+(?:\/tasks)?\/?$/.test(page)) {
+            sendToVSCode(base, 'contest', { url: sender.url, schedule: message.schedule }).then(respond);
+        } else {
+            return;
+        }
+    } else if (message.type === 'companionClaim') {
         fetch(base + 'claim', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ token: message.token, url: message.page }),

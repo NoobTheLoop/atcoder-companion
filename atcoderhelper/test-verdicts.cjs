@@ -20,14 +20,23 @@ async function run() {
     const tracker = new VerdictTracker((_, value) => events.push(value.status));
     try {
         const { token, page } = tracker.begin(url, 'example source');
-        let saved, submit, injected, waiting;
+        let saved, submit, injected, waiting, mismatch, requestClick;
+        const dispatched = [];
+        let pagehide = [];
+        const leave = () => pagehide.forEach(fn => fn({ persisted: false }));
         const previous = row('100', 'AC');
         const doc = {
             querySelectorAll: () => [previous],
             querySelector: () => true,
             removeEventListener() {},
             createElement: () => ({ dataset: {} }),
-            addEventListener(name, fn) { if (name === 'submit') submit = fn; if (name === 'companion-waiting') waiting = fn; },
+            addEventListener(name, fn) {
+                if (name === 'submit') submit = fn;
+                if (name === 'companion-waiting') waiting = fn;
+                if (name === 'companion-mismatch') mismatch = fn;
+                if (name === 'companion-request-click') requestClick = fn;
+            },
+            dispatchEvent(event) { dispatched.push(event.type); },
             head: { appendChild(el) { injected = el; } }
         };
         let onMessage;
@@ -35,7 +44,7 @@ async function run() {
             URL,
             chrome: {
                 action: { onClicked: { addListener() {} } },
-                runtime: { onMessage: { addListener(handler) { onMessage = handler; } } }
+                runtime: { id: 'local', onMessage: { addListener(handler) { onMessage = handler; } } }
             },
             AbortSignal,
             fetch: async (endpoint, options) => {
@@ -51,7 +60,7 @@ async function run() {
             }
         });
         const context = vm.createContext({
-            window: { addEventListener() {} }, document: doc, location: new URL(page), URL, URLSearchParams, AbortSignal,
+            window: { addEventListener(name, fn) { if (name === 'pagehide') pagehide.push(fn); } }, document: doc, location: new URL(page), URL, URLSearchParams, AbortSignal, Event,
             DOMParser: class { parseFromString() { return doc; } },
             fetch: async () => ({ ok: true, url: 'https://atcoder.jp' + contest + '/submissions/me', text: async () => '' }),
             sessionStorage: {
@@ -63,7 +72,7 @@ async function run() {
             chrome: { runtime: {
                 getURL: name => name,
                 sendMessage: data => new Promise(resolve => {
-                    assert.equal(onMessage(data, { url: context.location.href }, resolve), true);
+                    assert.equal(onMessage(data, { id: 'local', url: context.location.href }, resolve), true);
                 })
             } }
         });
@@ -71,7 +80,11 @@ async function run() {
         await vm.runInContext(script('submit_listener.js'), context);
         assert.equal(injected.dataset.code, 'example source');
         waiting();
+        // inject.js asks before its automatic click; VS Code still has the attempt, so the click is allowed.
+        await requestClick();
+        assert.deepEqual(dispatched, ['companion-click']);
         submit({ target: { querySelector: () => ({ value: 'demo_a' }) } });
+        leave(); // the click navigates away; that must not cancel tracking
         assert.ok(saved && !saved.includes('example source'));
         context.location = new URL('https://atcoder.jp' + contest + '/submissions/me');
         const states = ['WJ', '2 / 8 WA', 'WA'];
@@ -83,7 +96,7 @@ async function run() {
             return rows;
         };
         await vm.runInContext(script('submit_listener.js'), context);
-        assert.deepEqual(events, ['queued', 'preparing', 'waiting', 'confirming', 'WJ', '2 / 8', 'WA']);
+        assert.deepEqual(events, ['queued', 'preparing', 'waiting', 'submitting', 'confirming', 'WJ', '2 / 8', 'WA']);
         assert.equal(tracker.get(url).id, '103');
         assert.equal(tracker.get(url).time, '15 ms');
         assert.equal(tracker.get(url).memory, '4516 KiB');
@@ -107,6 +120,37 @@ async function run() {
         assert.equal(tracker.get(url).status, 'AC');
         assert.equal(tracker.get(url).memory, '3524 KiB');
         assert.equal(tracker.get(url).pending, false);
+        // A click after the form was edited, or before it was filled, is not tracked as ours.
+        // Closing the tab without clicking frees Submit at once.
+        for (const [action, expected] of [['edit', 'changed'], ['early', 'blocked'], ['close', 'blocked']]) {
+            const attempt = tracker.begin(url, 'another solution');
+            context.location = new URL(attempt.page);
+            doc.querySelectorAll = () => [previous];
+            pagehide = [];
+            await vm.runInContext(script('submit_listener.js'), context);
+            if (action !== 'early') waiting();
+            if (action === 'edit') mismatch();
+            if (action === 'close') leave();
+            else submit({ target: { querySelector: () => ({ value: 'demo_a' }) } });
+            await new Promise(resolve => setImmediate(resolve));
+            assert.equal(tracker.get(url).status, expected, action);
+            assert.equal(tracker.get(url).pending, false);
+        }
+        // After Cancel tracking in VS Code, the page is never told to click.
+        {
+            const attempt = tracker.begin(url, 'cancelled solution');
+            context.location = new URL(attempt.page);
+            doc.querySelectorAll = () => [previous];
+            pagehide = [];
+            dispatched.length = 0;
+            await vm.runInContext(script('submit_listener.js'), context);
+            waiting();
+            tracker.cancel(url);
+            await requestClick();
+            assert.deepEqual(dispatched, []);
+            assert.equal(tracker.get(url).status, 'cancelled');
+        }
+        console.log('Manual click checks passed');
         console.log('Browser handoff, row selection, progress, final verdict and fresh-tab recovery passed');
     } finally {
         tracker.dispose();

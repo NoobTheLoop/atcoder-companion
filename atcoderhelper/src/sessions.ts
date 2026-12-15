@@ -1,5 +1,6 @@
 import type { Memento } from 'vscode';
 import * as path from 'node:path';
+import { validLimit } from './timeLimit';
 
 export interface Sample {
     input: string;
@@ -10,8 +11,22 @@ export interface ProblemSession {
     title: string;
     url: string;
     filename: string;
+    /** The user's override. */
     timeLimitMs?: number;
+    /** The limit read from the task page at the last import that found one. */
+    importedTimeLimitMs?: number;
     samples: Sample[];
+    /** The samples from the last import, kept apart from the user's edits. Missing in older sessions. */
+    imported?: Sample[];
+}
+
+const sameSamples = (a: Sample[], b: Sample[]) =>
+    a.length === b.length && a.every((s, i) => s.input === b[i].input && s.output === b[i].output);
+
+// Without a record of the import (sessions from older versions), only an empty
+// list is treated as unedited: usually the first import found no samples.
+function edited(session: ProblemSession) {
+    return session.imported ? !sameSamples(session.samples, session.imported) : session.samples.length > 0;
 }
 
 export function normalizeTaskUrl(rawUrl: string): string {
@@ -61,6 +76,9 @@ export class SessionStore {
                 if (p && typeof p.url === 'string' && typeof p.title === 'string'
                     && typeof p.filename === 'string' && path.basename(p.filename) === p.filename
                     && p.filename.endsWith('.cpp') && Array.isArray(p.samples)) {
+                    if (p.imported !== undefined && !Array.isArray(p.imported)) {
+                        delete p.imported;
+                    }
                     this.problems.set(normalizeTaskUrl(p.url), p);
                 }
             }
@@ -108,18 +126,33 @@ export class SessionStore {
         return filename;
     }
 
-    open(url: string, title: string, filename: string, samples: Sample[]) {
+    open(url: string, title: string, filename: string, samples: Sample[], importedTimeLimitMs?: unknown) {
         this.active = normalizeTaskUrl(url);
         const previous = this.current;
         const session = {
             url, title,
             timeLimitMs: previous?.timeLimitMs,
+            importedTimeLimitMs: validLimit(importedTimeLimitMs) ? importedTimeLimitMs : previous?.importedTimeLimitMs,
             filename: previous?.filename ?? filename,
-            samples: previous?.samples ?? samples
+            samples: previous && edited(previous) ? previous.samples : samples,
+            imported: samples
         };
         this.problems.set(this.active, session);
         this.save();
         return session;
+    }
+
+    /** Replaces the user's cases with the last imported samples. */
+    resetSamples(url: string) {
+        const key = normalizeTaskUrl(url);
+        const session = this.problems.get(key);
+        if (!session?.imported) {
+            return undefined;
+        }
+        const reset = { ...session, samples: session.imported };
+        this.problems.set(key, reset);
+        this.save();
+        return reset;
     }
 
     updateLimit(url: string, timeLimitMs?: number) {

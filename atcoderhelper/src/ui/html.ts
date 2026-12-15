@@ -160,6 +160,7 @@ export function getHtml(
                     <span id="officialMark" aria-hidden="true"></span>
                     <strong id="officialStatus"></strong>
                     <span id="officialProgress"></span>
+                    <button type="button" id="cancelTracking" hidden>Cancel tracking</button>
                 </div>
                 <div id="officialNote" hidden></div>
             </section>

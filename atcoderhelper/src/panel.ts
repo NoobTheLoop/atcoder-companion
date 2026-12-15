@@ -10,6 +10,7 @@ import { judge } from './judge';
 import { getHtml } from './ui/html';
 
 import { normalizeTaskUrl } from './sessions';
+import { findFileDocument, isFileDocument } from './documents';
 import type { Verdict } from './verdicts';
 import { submissionReport, verdictGroup } from './analytics';
 import type { TimerDisplay } from './contestTimer';
@@ -20,22 +21,21 @@ export interface ProblemMeta {
     title?: string;
     subtitle?: string;
     timeLimitMs?: number;
+    importedTimeLimitMs?: number;
     onLimitChanged?: (limit?: number) => void;
     url?: string;
     cppPath?: string;
     submit?: (code: string) => Promise<void>;
     verdict?: Verdict;
     onSamplesChanged?: (samples: any[]) => void;
+    tracking?: { mayHaveSubmitted(): boolean; cancel(): boolean };
 }
 
 async function resolveCppDocument(
     preferredPath?: string
 ): Promise<{ path: string; doc?: vscode.TextDocument } | null> {
     if (preferredPath) {
-        const normalizedTarget = preferredPath.toLowerCase();
-        const openDoc = vscode.workspace.textDocuments.find(
-            (d) => d.uri.fsPath.toLowerCase() === normalizedTarget
-        );
+        const openDoc = findFileDocument(vscode.workspace.textDocuments, preferredPath);
         if (openDoc) {
             return { path: openDoc.uri.fsPath, doc: openDoc };
         }
@@ -46,14 +46,13 @@ async function resolveCppDocument(
         return null;
     }
 
+    const isCppFile = (doc: vscode.TextDocument) => isFileDocument(doc) && doc.uri.fsPath.toLowerCase().endsWith('.cpp');
     const active = vscode.window.activeTextEditor;
-    if (active && active.document.uri.fsPath.toLowerCase().endsWith('.cpp')) {
+    if (active && isCppFile(active.document)) {
         return { path: active.document.uri.fsPath, doc: active.document };
     }
 
-    const visible = vscode.window.visibleTextEditors.find((x) =>
-        x.document.uri.fsPath.toLowerCase().endsWith('.cpp')
-    );
+    const visible = vscode.window.visibleTextEditors.find((x) => isCppFile(x.document));
     if (visible) {
         return { path: visible.document.uri.fsPath, doc: visible.document };
     }
@@ -101,10 +100,15 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
         return resolveLimit(undefined, vscode.workspace.getConfiguration('atcoderhelper').get('timeLimitMs'));
     }
 
+    /** The user's override, then the limit imported from AtCoder, then the configured default. */
+    private get timeLimit() {
+        return resolveLimit(this._meta.timeLimitMs, this._meta.importedTimeLimitMs, this.defaultTimeLimit);
+    }
+
     public refreshLimit() {
         void this._view?.webview.postMessage({
             type: 'limit', revision: String(this.revision),
-            timeLimitMs: resolveLimit(this._meta.timeLimitMs, this.defaultTimeLimit)
+            timeLimitMs: this.timeLimit
         });
     }
 
@@ -199,13 +203,34 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
                 return;
             }
 
+            const tracking = this._meta.tracking;
+            if (message.type === 'cancel_tracking' && tracking) {
+                if (tracking.mayHaveSubmitted()) {
+                    const open = 'Open My Submissions';
+                    const choice = await vscode.window.showWarningMessage(
+                        'Your solution may already have been submitted. Check My Submissions on AtCoder before you submit again.',
+                        { modal: true }, 'Cancel tracking', open);
+                    if (choice === open) {
+                        const mine = activeUrl.replace(/\/tasks\/.*$/, '/submissions/me');
+                        await vscode.env.openExternal(vscode.Uri.parse(mine));
+                    }
+                    if (choice !== 'Cancel tracking') {
+                        return;
+                    }
+                }
+                tracking.cancel();
+                return;
+            }
+
             if (message.type === 'edit_limit') {
                 const override = this._meta.onLimitChanged;
                 const value = await vscode.window.showInputBox({
                     title: override ? 'Local time limit for ' + this._meta.title : 'Default local time limit',
-                    value: String(resolveLimit(this._meta.timeLimitMs, this.defaultTimeLimit)),
+                    value: String(this.timeLimit),
                     prompt: override
-                        ? 'Milliseconds per case. Clear to use the default (' + this.defaultTimeLimit + ' ms).'
+                        ? 'Milliseconds per case. Clear to use ' + (validLimit(this._meta.importedTimeLimitMs)
+                            ? "AtCoder's limit (" + this._meta.importedTimeLimitMs + ' ms).'
+                            : 'the default (' + this.defaultTimeLimit + ' ms).')
                         : 'Milliseconds per case for all problems without an override. Clear to reset.',
                     validateInput: input => !input.trim() || (/^\d+$/.test(input.trim()) && validLimit(Number(input)))
                         ? undefined : 'Enter a whole number from 1 to 600000 ms.'
@@ -275,7 +300,7 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
                             throw new Error('Open a C++ solution first.');
                         }
                         await this.stress.start(message.seed, message.count, {
-                            signal, compiler, timeLimitMs: resolveLimit(this._meta.timeLimitMs, this.defaultTimeLimit),
+                            signal, compiler, timeLimitMs: this.timeLimit,
                             outputLimitMiB: vscode.workspace.getConfiguration('atcoderhelper').get<number>('outputLimitMiB')
                         }, reply);
                         return;
@@ -448,7 +473,7 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
             title,
             url,
             subtitle: this._meta.subtitle,
-            timeLimitMs: resolveLimit(this._meta.timeLimitMs, this.defaultTimeLimit),
+            timeLimitMs: this.timeLimit,
             revision: ++this.revision,
             hasProblem: this._hasProblem
         });

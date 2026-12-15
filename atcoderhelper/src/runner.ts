@@ -1,4 +1,4 @@
-import { processOptions, terminateTree } from './processTree';
+import { processOptions, releaseStdio, terminateTree } from './processTree';
 import type { CompilerSettings } from './compiler';
 import { withBuild } from './buildCache';
 import { DebugChunk, DebugStream } from './debugStream';
@@ -56,6 +56,7 @@ export async function runCpp(
         const debug = new DebugStream(options?.onStderr);
         let stopped: 'tle' | 'ole' | 'cancelled' | undefined;
         let stoppedAt: number | undefined;
+        let release: NodeJS.Timeout | undefined;
 
         let run: ReturnType<typeof spawn>;
         try {
@@ -82,6 +83,9 @@ export async function runCpp(
             stoppedAt = Date.now();
             clearTimeout(timeout);
             terminateTree(run);
+            // Give the pipes a moment to drain what was already written, then stop
+            // waiting for any process that still holds them.
+            release = setTimeout(() => releaseStdio(run), 1000);
         };
         const cancel = () => stop('cancelled');
         const timeout = setTimeout(() => stop('tle'), timeLimitMs);
@@ -104,6 +108,7 @@ export async function runCpp(
         run.on('close', (exitCode: any, signal: any) => {
             options?.signal?.removeEventListener('abort', cancel);
             clearTimeout(timeout);
+            clearTimeout(release);
             const durationMs = (stoppedAt ?? Date.now()) - startTime;
             if (stopped) {
                 resolve({

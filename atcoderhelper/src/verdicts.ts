@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { normalizeTaskUrl } from './sessions';
 
+// Keep in sync with CLICK_WINDOW_MS in web/submit_listener.js and TRACK_WINDOW_MS in
+// web/verdict.js and web/tracking.js. The user has CLICK_WINDOW_MS to review the filled
+// form and click Submit; the browser then follows judging for TRACK_WINDOW_MS.
+export const CLICK_WINDOW_MS = 300000;
+export const TRACK_WINDOW_MS = 210000;
+// Covers loading My Submissions before the form is filled, and the final report.
+const SLACK_MS = 30000;
+
 export const terminal = new Set(['AC', 'WA', 'TLE', 'MLE', 'RE', 'CE', 'OLE', 'IE', 'CLE', 'PE', 'QLE', 'FAIL']);
 export interface Verdict {
     status: string;
@@ -81,8 +89,7 @@ export class VerdictTracker {
         }
         const code = attempt.code;
         delete attempt.code;
-        clearTimeout(attempt.timer);
-        attempt.timer = setTimeout(() => this.stop(token, 'timeout'), 300000);
+        this.expireAfter(token, CLICK_WINDOW_MS + SLACK_MS);
         this.publish(token, { ...attempt.verdict, status: 'preparing' });
         return { type: 'submit', code, url: attempt.key };
     }
@@ -97,13 +104,20 @@ export class VerdictTracker {
             return false;
         }
         const previous = attempt.verdict;
-        if (['unknown', 'blocked', 'timeout'].includes(status)) {
+        if (['unknown', 'blocked', 'timeout', 'changed'].includes(status)) {
             return this.stop(token, status);
         }
         if (status === 'waiting') {
             return previous.status === 'preparing' && this.publish(token, { ...previous, status });
         }
+        // Asked just before the automatic click, so Cancel tracking can still stop it.
+        if (status === 'submitting') {
+            return ['preparing', 'waiting', 'submitting'].includes(previous.status) && this.publish(token, { ...previous, status });
+        }
         if (status === 'confirming' && !previous.id) {
+            if (previous.status !== 'confirming') {
+                this.expireAfter(token, TRACK_WINDOW_MS + SLACK_MS);
+            }
             return this.publish(token, { ...previous, status });
         }
         if (typeof id !== 'string' || !/^\d{1,16}$/.test(id) || (previous.id && previous.id !== id)) {
@@ -118,6 +132,34 @@ export class VerdictTracker {
             link: previous.link.replace(/\/[^/]+$/, '/' + id),
             ...metrics(data)
         });
+    }
+
+    private activeToken(url: string) {
+        const key = normalizeTaskUrl(url);
+        for (const [token, attempt] of this.active) {
+            if (attempt.key === key) {
+                return token;
+            }
+        }
+    }
+
+    /** True once the user could have clicked Submit on the filled form. */
+    mayHaveSubmitted(url: string) {
+        const token = this.activeToken(url);
+        const verdict = token && this.active.get(token)!.verdict;
+        return !!verdict && !['queued', 'preparing'].includes(verdict.status);
+    }
+
+    /** Stops tracking this task's attempt. Later claims and reports for its token are rejected. */
+    cancel(url: string) {
+        const token = this.activeToken(url);
+        return !!token && this.stop(token, 'cancelled');
+    }
+
+    private expireAfter(token: string, ms: number) {
+        const attempt = this.active.get(token)!;
+        clearTimeout(attempt.timer);
+        attempt.timer = setTimeout(() => this.stop(token, 'timeout'), ms);
     }
 
     stop(token: string, status: string) {

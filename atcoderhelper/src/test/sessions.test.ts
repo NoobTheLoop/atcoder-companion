@@ -52,6 +52,29 @@ suite('Workspace sessions', () => {
         }
     });
 
+    test('a user override beats the imported limit, which beats the configured default', () => {
+        assert.equal(resolveLimit(750, 3000, 5000), 750);
+        assert.equal(resolveLimit(undefined, 3000, 5000), 3000);
+        assert.equal(resolveLimit(undefined, undefined, 5000), 5000);
+        assert.equal(resolveLimit(0, 'x', 5000), 5000);
+        assert.equal(resolveLimit(undefined, undefined, undefined), 2000);
+    });
+
+    test('keeps the imported time limit apart from the override', async () => {
+        const state = workspace();
+        const store = new SessionStore(state, fail);
+        assert.equal(store.open(url, 'A', 'A.cpp', original, 3000).importedTimeLimitMs, 3000);
+        store.updateLimit(url, 750);
+        assert.equal(store.open(url, 'A', 'A.cpp', original).importedTimeLimitMs, 3000, 'kept when a reimport finds none');
+        const session = store.open(url, 'A', 'A.cpp', original, 2500);
+        assert.equal(session.importedTimeLimitMs, 2500);
+        assert.equal(session.timeLimitMs, 750);
+        await store.flush();
+        assert.equal(new SessionStore(state, fail).current?.importedTimeLimitMs, 2500);
+        assert.equal(store.open(url + 'b', 'B', 'B.cpp', original, 0).importedTimeLimitMs, undefined, 'invalid limits are ignored');
+        await store.flush();
+    });
+
     test('overrides survive reopening and reset independently of other tasks', async () => {
         const state = workspace();
         const store = new SessionStore(state, fail);
@@ -121,6 +144,58 @@ suite('Workspace sessions', () => {
         assert.deepEqual(restored.open(url, 'A', 'A.cpp', original).samples, []);
         assert.equal(new SessionStore(workspace(), fail).current, undefined);
         await restored.flush();
+    });
+
+    test('reimport refreshes samples the user has not edited', async () => {
+        const state = workspace();
+        const store = new SessionStore(state, fail);
+        store.open(url, 'A', 'A.cpp', original);
+        assert.deepEqual(store.open(url, 'A', 'A.cpp', custom).samples, custom);
+        // Editing back to the imported cases counts as unedited.
+        store.updateSamples(url, original);
+        store.updateSamples(url, custom);
+        assert.deepEqual(store.open(url, 'A', 'A.cpp', original).samples, original);
+        await store.flush();
+    });
+
+    test('a first import without samples is filled on reimport, but deleting every case is kept', async () => {
+        const store = new SessionStore(workspace(), fail);
+        store.open(url, 'A', 'A.cpp', []);
+        assert.deepEqual(store.open(url, 'A', 'A.cpp', original).samples, original);
+        store.updateSamples(url, []);
+        assert.deepEqual(store.open(url, 'A', 'A.cpp', original).samples, []);
+        await store.flush();
+    });
+
+    test('edits survive reimport and reset restores the latest import', async () => {
+        const state = workspace();
+        const store = new SessionStore(state, fail);
+        const newer = [{ input: '5', output: '6' }];
+        store.open(url, 'A', 'A.cpp', original);
+        store.updateSamples(url, custom);
+        assert.deepEqual(store.open(url, 'A', 'A.cpp', newer).samples, custom);
+        await store.flush();
+        const restored = new SessionStore(state, fail);
+        assert.deepEqual(restored.resetSamples(url)?.samples, newer);
+        await restored.flush();
+        assert.deepEqual(new SessionStore(state, fail).get(url)?.samples, newer);
+        assert.equal(restored.resetSamples(url + 'b'), undefined);
+    });
+
+    test('sessions saved by earlier versions keep loading', async () => {
+        for (const [samples, expected] of [[custom, custom], [[], original]]) {
+            const state = workspace();
+            await state.update('atcoderhelper.sessions.v1', {
+                active: url, problems: [{ url, title: 'A', filename: 'A.cpp', samples }]
+            });
+            const store = new SessionStore(state, fail);
+            assert.deepEqual(store.current?.samples, samples);
+            assert.equal(store.resetSamples(url), undefined, 'nothing imported to reset to yet');
+            // Without a record of the import, only an empty list is refreshed.
+            assert.deepEqual(store.open(url, 'A', 'A.cpp', original).samples, expected);
+            assert.deepEqual(store.resetSamples(url)?.samples, original);
+            await store.flush();
+        }
     });
 
     test('coalesces typing and saves without waiting for shutdown', async () => {

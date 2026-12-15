@@ -374,7 +374,7 @@ export const script = `
     const link = document.getElementById('officialLink');
     const labels = {
         queued: 'Opening browser', preparing: 'Preparing submission',
-        waiting: 'Waiting for AtCoder to enable Submit', confirming: 'Confirming submission', WJ: 'Waiting for judge', WR: 'Waiting for rejudge',
+        waiting: 'Waiting for AtCoder. Complete any verification there', submitting: 'Submitting on AtCoder', confirming: 'Confirming submission', WJ: 'Waiting for judge', WR: 'Waiting for rejudge',
         AC: 'Accepted', WA: 'Wrong answer', RE: 'Runtime error', CE: 'Compilation error',
         TLE: 'Time limit exceeded', MLE: 'Memory limit exceeded', OLE: 'Output limit exceeded',
         IE: 'Internal error', CLE: 'Code length exceeded', PE: 'Presentation error',
@@ -383,17 +383,22 @@ export const script = `
     const notices = {
         unclaimed: 'Check that the browser extension is updated and you are signed in.',
         blocked: 'Check the AtCoder form and your sign-in before trying again.',
+        changed: 'The task, language or code was changed before Submit, so it was not tracked. Check My Submissions.',
         unknown: 'Check My Submissions before trying again.',
+        cancelled: 'Tracking cancelled. If you clicked Submit on AtCoder, check My Submissions before submitting again.',
         timeout: 'Tracking stopped. Check AtCoder for the latest result.'
     };
     let tracking = false;
     let details = '';
     link.addEventListener('click', () => send({ type: 'open_url', url: details }));
+    const cancelTracking = document.getElementById('cancelTracking');
+    cancelTracking.addEventListener('click', () => send({ type: 'cancel_tracking' }));
 
     function displayVerdict(value) {
         if (!value) return;
         tracking = value.pending;
         submitBtn.disabled = tracking;
+        cancelTracking.hidden = !tracking;
         official.hidden = false;
         const status = value.status;
         const notice = notices[status];

@@ -54,3 +54,74 @@ suite('Stop execution', function () {
         assert.equal(result.type, 'tle');
     });
 });
+
+// The parent exits at once, but a child it started keeps stdout open. Node emits
+// 'close' only when every pipe closes, so a stop must not depend on the parent.
+suite('Stop with a surviving child process', function () {
+    this.timeout(30000);
+    let dir: string;
+    let file: string;
+    setup(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orphan-test-'));
+        file = path.join(dir, 'orphan.cpp');
+        fs.writeFileSync(file, [
+            '#include <cstdio>',
+            '#include <cstdlib>',
+            '#ifdef _WIN32',
+            '#include <windows.h>',
+            '#else',
+            '#include <unistd.h>',
+            '#endif',
+            'int main() {',
+            '#ifdef _WIN32',
+            '    STARTUPINFOA si = { sizeof(si) };',
+            '    PROCESS_INFORMATION pi;',
+            '    char cmd[] = "ping -n 15 127.0.0.1";',
+            '    printf("before\\n"); fflush(stdout);',
+            '    // Inherits our stdout pipe and outlives us. Runs outside the test folder so it can be deleted.',
+            '    if (!CreateProcessA(NULL, cmd, NULL, NULL, TRUE, 0, NULL, getenv("SystemRoot"), &si, &pi)) return 3;',
+            '#else',
+            '    pid_t child = fork();',
+            '    if (child == 0) { sleep(30); return 0; }',
+            '    printf("before %d\\n", (int)child); fflush(stdout);',
+            '#endif',
+            '    return 0;',
+            '}'
+        ].join('\n'));
+    });
+    teardown(() => {
+        clearBuildCache();
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    function assertChildGone(output: string) {
+        const pid = Number(output.match(/^before (\d+)/)?.[1]);
+        if (process.platform !== 'win32') {
+            // On Linux and macOS the whole process group is killed.
+            assert.ok(pid > 0, output);
+            assert.throws(() => process.kill(pid, 0), /ESRCH/, 'the sleeping child was killed');
+        }
+    }
+
+    test('a time limit finishes and keeps the output received before it', async () => {
+        await runCpp(dir, '', file, { timeLimitMs: 1 }); // build first so timing excludes g++
+        const started = Date.now();
+        const result: any = await runCpp(dir, '', file, { timeLimitMs: 1000 });
+        assert.equal(result.type, 'tle');
+        assert.match(result.output, /^before/);
+        assert.ok(Date.now() - started < 4000, 'finished ' + (Date.now() - started) + ' ms after starting');
+        assertChildGone(result.output);
+    });
+
+    test('Stop finishes and keeps the output received before it', async () => {
+        await runCpp(dir, '', file, { timeLimitMs: 1 });
+        const controller = new AbortController();
+        let stoppedAt = Infinity;
+        setTimeout(() => { stoppedAt = Date.now(); controller.abort(); }, 1500);
+        const result: any = await runCpp(dir, '', file, { signal: controller.signal, timeLimitMs: 60000 });
+        assert.equal(result.type, 'cancelled');
+        assert.ok(Date.now() - stoppedAt < 3000, 'finished ' + (Date.now() - stoppedAt) + ' ms after Stop');
+        assert.match(result.output, /^before/);
+        assertChildGone(result.output);
+    });
+});

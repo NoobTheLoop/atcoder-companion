@@ -40,71 +40,98 @@
 
     const deadline = Number(current?.dataset.deadline);
     let done = false;
-    let observer;
-    let timeout;
+    window.addEventListener('pagehide', () => { done = true; }, { once: true });
 
-    function stop() {
-        done = true;
-        observer?.disconnect();
-        clearTimeout(timeout);
-        document.removeEventListener('submit', stop, true);
-        window.removeEventListener('pagehide', stop);
+    // AtCoder protects some submit forms with Cloudflare Turnstile. Companion never
+    // solves or skips it: it waits until the page itself has a completed token.
+    function needsVerification(form) {
+        return Boolean(document.querySelector(
+            'script[src*="challenges.cloudflare.com/turnstile"], .cf-turnstile, [name="cf-turnstile-response"]'));
     }
-    document.addEventListener('submit', stop, true);
-    window.addEventListener('pagehide', stop);
+    function verified(form) {
+        const field = form.querySelector('[name="cf-turnstile-response"]') ||
+            document.querySelector('[name="cf-turnstile-response"]');
+        return Boolean(field?.value) && !field.disabled;
+    }
 
+    // Fills happen first; then Submit is clicked for the user once the form is ready,
+    // the attempt is still active in VS Code, and nothing on the form has changed.
     function autoSubmit(submitBtn, form, langSelect, readSource) {
         const taskName = new URL(targetUrl).pathname.split('/').pop();
+        const task = form.querySelector('[name="data.TaskScreenName"]');
         const languageId = langSelect?.value;
-        const normalize = text => text.replace(/\r\n?/g, '\n');
-        let waiting = false;
-        function check() {
-            if (done) return;
-            try {
-                if (!(Date.now() < deadline) || !submitBtn.isConnected || submitBtn.form !== form) {
-                    stop();
-                    return blocked();
-                }
-                // The button can be enabled before Turnstile even mounts. Wait for
-                // the form's completion signal without reading or copying its contents.
-                const complete = form.querySelector(
-                    'input[type="hidden"][name="cf-turnstile-response"][value]:not([value=""]):enabled'
-                );
-                if (!complete || submitBtn.matches(':disabled') || submitBtn.getAttribute('aria-disabled') === 'true') {
-                    if (!waiting) {
-                        waiting = true;
-                        document.dispatchEvent(new Event('companion-waiting'));
-                    }
-                    return;
-                }
-                const task = form.querySelector('[name="data.TaskScreenName"]');
-                if (task?.value !== taskName || !langSelect?.isConnected || !languageId ||
-                    langSelect.value !== languageId || !/c\+\+/i.test(langSelect.selectedOptions[0]?.textContent || '') ||
-                    normalize(readSource()) !== normalize(code)) {
-                    stop();
-                    return blocked();
-                }
-                stop();
-                submitBtn.click();
-            } catch {
-                stop();
-                blocked();
-            }
+        if (task?.value !== taskName || !languageId ||
+            !/c\+\+/i.test(langSelect.selectedOptions[0]?.textContent || '')) {
+            return blocked();
         }
-        observer = new MutationObserver(check);
-        observer.observe(form, {
-            subtree: true, childList: true, attributes: true,
-            attributeFilter: ['disabled', 'aria-disabled', 'value', 'name', 'type']
-        });
-        timeout = setTimeout(check, Math.max(0, deadline - Date.now()));
-        // Allow the page's input and change handlers to settle first.
-        setTimeout(check, 0);
+        const normalize = text => text.replace(/\r\n?/g, '\n');
+        const unchanged = () => {
+            try {
+                return task.value === taskName && langSelect.isConnected && langSelect.value === languageId &&
+                    normalize(readSource()) === normalize(code);
+            } catch {
+                return false;
+            }
+        };
+        // 'waiting' for the form, 'asking' VS Code, or 'finished'.
+        let state = 'waiting';
+        let poll;
+        const finish = () => {
+            state = 'finished';
+            clearInterval(poll);
+            document.removeEventListener('companion-click', onClick);
+        };
+        // Window capture runs before the page's handlers and the content script's
+        // document listener, while the editor still holds what will be sent. A click by
+        // the user is checked the same way as ours.
+        function onSubmit(event) {
+            if (event.target !== form) return;
+            window.removeEventListener('submit', onSubmit, true);
+            if (!unchanged()) document.dispatchEvent(new Event('companion-mismatch'));
+            finish();
+        }
+        const ready = () => !submitBtn.disabled && submitBtn.getAttribute('aria-disabled') !== 'true' &&
+            (!needsVerification(form) || verified(form));
+        function check() {
+            if (state !== 'waiting') return;
+            if (done || !(Date.now() < deadline) || !submitBtn.isConnected) {
+                finish();
+                if (!done) blocked();
+                return;
+            }
+            if (!ready()) return;
+            if (!unchanged()) {
+                finish();
+                return blocked();
+            }
+            // submit_listener.js confirms with VS Code that the attempt was not cancelled.
+            state = 'asking';
+            document.dispatchEvent(new Event('companion-request-click'));
+        }
+        function onClick() {
+            if (state !== 'asking' || done) return;
+            if (!unchanged()) {
+                finish();
+                return blocked();
+            }
+            if (!ready()) {
+                state = 'waiting';
+                return;
+            }
+            finish();
+            submitBtn.click();
+        }
+        window.addEventListener('submit', onSubmit, true);
+        document.addEventListener('companion-click', onClick);
+        document.dispatchEvent(new Event('companion-waiting'));
+        // Let the page's own handlers and the Turnstile widget settle before the first check.
+        poll = setInterval(check, 250);
     }
 
     function tryInject(attempt) {
         if (done) return;
         if (!(Date.now() < deadline)) {
-            stop();
+            done = true;
             return blocked();
         }
         try {

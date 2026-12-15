@@ -382,14 +382,15 @@ body.vscode-high-contrast, body.vscode-high-contrast-light { --line: var(--vscod
     color: var(--muted);
     justify-content: space-between;
 }
-#officialLink {
+#officialLink, #cancelTracking {
     padding: 1px 0;
     background: transparent;
     color: var(--accent);
     font-size: 11px;
     font-weight: 500;
 }
-#officialLink:hover { text-decoration: underline; }
+#officialLink:hover, #cancelTracking:hover { text-decoration: underline; }
+#cancelTracking[hidden] { display: none; }
 #officialLink svg { width: 11px; height: 11px; }
 .official-result { margin-top: 4px; }
 #officialStatus { font-weight: 600; flex: 1; }

@@ -5,7 +5,7 @@ Import AtCoder samples, run C++ solutions locally, and follow official verdicts 
 ## Setup
 
 1. Open a solutions folder in VS Code 1.120.0 or newer. Install a GCC-compatible compiler and ensure `g++` is on PATH, or run **AtCoder Companion: Choose C++ Compiler**.
-2. Get the [project](https://github.com/NoobTheLoop/atcoder-companion) and locate its `web/` folder. In Brave or Chrome, open `brave://extensions` or `chrome://extensions`, enable **Developer mode**, and choose **Load unpacked**. Select `web/` and pin AtCoder Companion. Use browser extension **1.2.6** with VS Code extension **0.0.21**.
+2. Get the [project](https://github.com/NoobTheLoop/atcoder-companion) and locate its `web/` folder. In Brave or Chrome, open `brave://extensions` or `chrome://extensions`, enable **Developer mode**, and choose **Load unpacked**. Select `web/` and pin AtCoder Companion. Use browser extension **1.3.0** with VS Code extension **0.1.0**. Update both together: older browser extensions cannot import into this version.
 3. Sign in to [AtCoder](https://atcoder.jp/) in your default browser. Open a task and click the toolbar icon. The linked C++ file and sample cases open in VS Code.
 
 ## Daily use
@@ -17,7 +17,7 @@ Import AtCoder samples, run C++ solutions locally, and follow official verdicts 
 
 ## Submissions
 
-**Submit sends a real solution to AtCoder.** Keep the form open until VS Code shows the submission number. Complete any requested verification on AtCoder. You can then close the tab while keeping your browser and VS Code running.
+**Submit sends your solution to AtCoder.** Companion fills the task, language and code and submits them for you. If AtCoder shows a verification check, complete it in the browser within 5 minutes and Companion submits right after; it never completes the check itself. Keep the tab open until VS Code shows the submission number. You can then close the tab while keeping your browser and VS Code running.
 
 Expand **Submissions** for workspace history and statistics. If a verdict stalls, click its number to refresh the result from the official page. If no number appears, check **My Submissions** before retrying.
 
