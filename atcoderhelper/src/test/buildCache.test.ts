@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { clearBuildCache, dependencies, withBuild } from '../buildCache';
+import { clearBuildCache, dependencies, replaceFile, withBuild } from '../buildCache';
 
 suite('C++ build cache', function () {
     this.timeout(30000);
@@ -61,5 +61,22 @@ suite('C++ build cache', function () {
         assert.equal((await run()).cached, false);
         fs.appendFileSync(exe, 'changed');
         assert.deepEqual(await run(), { cached: false, output: '1' });
+    });
+
+    test('replacing an executable briefly locked by Windows (antivirus, an exiting run) is retried', async () => {
+        const locked = (code: string) => Object.assign(new Error(code), { code });
+        let calls = 0;
+        await replaceFile('new.exe', 'old.exe', async () => {
+            if (++calls < 3) { throw locked('EPERM'); }
+        });
+        assert.equal(calls, 3);
+
+        calls = 0;
+        await assert.rejects(replaceFile('new.exe', 'old.exe', async () => { calls++; throw locked('EBUSY'); }), /EBUSY/);
+        assert.ok(calls > 3 && calls < 20, 'gives up after a bounded number of tries');
+
+        calls = 0;
+        await assert.rejects(replaceFile('new.exe', 'old.exe', async () => { calls++; throw locked('ENOENT'); }), /ENOENT/);
+        assert.equal(calls, 1, 'other errors are not retried');
     });
 });

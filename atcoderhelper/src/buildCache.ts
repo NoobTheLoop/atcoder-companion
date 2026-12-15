@@ -128,6 +128,22 @@ async function findCompiler(configured: string, flags: string[]) {
     throw new Error('Compiler not found: ' + command + '. Check Compiler Path in AtCoder Companion settings.');
 }
 
+// Windows refuses to replace an executable while it is open, for example while antivirus
+// scans the old one or a finished run is still exiting. Those locks clear within moments.
+export async function replaceFile(from: string, to: string, rename = fs.rename) {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await rename(from, to);
+        } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            if (attempt >= 8 || !['EPERM', 'EACCES', 'EBUSY'].includes(code ?? '')) {
+                throw error;
+            }
+            await new Promise(resolve => setTimeout(resolve, Math.min(50 * 2 ** attempt, 500)));
+        }
+    }
+}
+
 async function prepare(cpp: string, exe: string, settings: CompilerSettings, signal?: AbortSignal) {
     const epoch = generation;
     const flags = compilerArgs(settings);
@@ -153,7 +169,7 @@ async function prepare(cpp: string, exe: string, settings: CompilerSettings, sig
             throw new Error('Compiler produced no executable. Check Compiler Flags and Compiler Path.');
         }
         signal?.throwIfAborted();
-        await fs.rename(temporary, exe);
+        await replaceFile(temporary, exe);
     } finally {
         await fs.rm(temporary, { force: true }).catch(() => undefined);
     }
