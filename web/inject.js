@@ -40,71 +40,39 @@
 
     const deadline = Number(current?.dataset.deadline);
     let done = false;
-    let observer;
-    let timeout;
+    window.addEventListener('pagehide', () => { done = true; }, { once: true });
 
-    function stop() {
-        done = true;
-        observer?.disconnect();
-        clearTimeout(timeout);
-        document.removeEventListener('submit', stop, true);
-        window.removeEventListener('pagehide', stop);
-    }
-    document.addEventListener('submit', stop, true);
-    window.addEventListener('pagehide', stop);
-
-    function autoSubmit(submitBtn, form, langSelect, readSource) {
+    // Companion never clicks Submit and never touches a CAPTCHA. It fills the form,
+    // then the user reviews it and clicks Submit on AtCoder.
+    function awaitClick(form, langSelect, readSource) {
         const taskName = new URL(targetUrl).pathname.split('/').pop();
+        const task = form.querySelector('[name="data.TaskScreenName"]');
         const languageId = langSelect?.value;
-        const normalize = text => text.replace(/\r\n?/g, '\n');
-        let waiting = false;
-        function check() {
-            if (done) return;
-            try {
-                if (!(Date.now() < deadline) || !submitBtn.isConnected || submitBtn.form !== form) {
-                    stop();
-                    return blocked();
-                }
-                // The button can be enabled before Turnstile even mounts. Wait for
-                // the form's completion signal without reading or copying its contents.
-                const complete = form.querySelector(
-                    'input[type="hidden"][name="cf-turnstile-response"][value]:not([value=""]):enabled'
-                );
-                if (!complete || submitBtn.matches(':disabled') || submitBtn.getAttribute('aria-disabled') === 'true') {
-                    if (!waiting) {
-                        waiting = true;
-                        document.dispatchEvent(new Event('companion-waiting'));
-                    }
-                    return;
-                }
-                const task = form.querySelector('[name="data.TaskScreenName"]');
-                if (task?.value !== taskName || !langSelect?.isConnected || !languageId ||
-                    langSelect.value !== languageId || !/c\+\+/i.test(langSelect.selectedOptions[0]?.textContent || '') ||
-                    normalize(readSource()) !== normalize(code)) {
-                    stop();
-                    return blocked();
-                }
-                stop();
-                submitBtn.click();
-            } catch {
-                stop();
-                blocked();
-            }
+        if (task?.value !== taskName || !languageId ||
+            !/c\+\+/i.test(langSelect.selectedOptions[0]?.textContent || '')) {
+            return blocked();
         }
-        observer = new MutationObserver(check);
-        observer.observe(form, {
-            subtree: true, childList: true, attributes: true,
-            attributeFilter: ['disabled', 'aria-disabled', 'value', 'name', 'type']
-        });
-        timeout = setTimeout(check, Math.max(0, deadline - Date.now()));
-        // Allow the page's input and change handlers to settle first.
-        setTimeout(check, 0);
+        const normalize = text => text.replace(/\r\n?/g, '\n');
+        // Window capture runs before the page's handlers and the content script's
+        // document listener, while the editor still holds what will be sent.
+        function onSubmit(event) {
+            if (event.target !== form) return;
+            window.removeEventListener('submit', onSubmit, true);
+            let same = false;
+            try {
+                same = task.value === taskName && langSelect.isConnected && langSelect.value === languageId &&
+                    normalize(readSource()) === normalize(code);
+            } catch { }
+            if (!same) document.dispatchEvent(new Event('companion-mismatch'));
+        }
+        window.addEventListener('submit', onSubmit, true);
+        document.dispatchEvent(new Event('companion-waiting'));
     }
 
     function tryInject(attempt) {
         if (done) return;
         if (!(Date.now() < deadline)) {
-            stop();
+            done = true;
             return blocked();
         }
         try {
@@ -218,7 +186,7 @@
                 return;
             }
 
-            autoSubmit(submitBtn, form, langSelect, readSource);
+            awaitClick(form, langSelect, readSource);
         } catch (err) {
             console.log(err);
             blocked(); alert('Injection failed: ' + (err && err.message ? err.message : err));

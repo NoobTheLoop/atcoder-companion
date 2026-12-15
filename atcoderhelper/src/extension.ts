@@ -90,7 +90,11 @@ export function activate(
             verdict: tracker.get(session.url) ?? history.latest(session.url),
             timeLimitMs: session.timeLimitMs,
             onLimitChanged: limit => sessions.updateLimit(session.url, limit),
-            onSamplesChanged: samples => sessions.updateSamples(session.url, samples)
+            onSamplesChanged: samples => sessions.updateSamples(session.url, samples),
+            tracking: {
+                mayHaveSubmitted: () => tracker.mayHaveSubmitted(session.url),
+                cancel: () => tracker.cancel(session.url)
+            }
         }, focus);
     }
 

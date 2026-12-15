@@ -1,6 +1,8 @@
 // Shared by the submit page and My Submissions in the same browser tab.
 globalThis.atcoderVerdicts = (() => {
     const storageKey = 'atcoder-companion:attempt';
+    // How long judging is followed after the click. Keep in sync with src/verdicts.ts.
+    const TRACK_WINDOW_MS = 210000;
     const finals = /^(AC|WA|TLE|MLE|RE|CE|OLE|IE|CLE|PE|QLE|FAIL)$/;
     const text = el => (el?.textContent || '').replace(/\s+/g, ' ').trim();
 
@@ -81,7 +83,7 @@ globalThis.atcoderVerdicts = (() => {
     // the submission summary, never the source or individual test verdicts.
     async function followDetail(match) {
         const [, contest, id] = match;
-        const until = Date.now() + 210000;
+        const until = Date.now() + TRACK_WINDOW_MS;
         let nextFetch = Date.now() + 8000;
         let retries = 0;
         while (Date.now() < until) {
@@ -166,5 +168,5 @@ globalThis.atcoderVerdicts = (() => {
         await report(job, job.id ? 'timeout' : 'unknown');
     }
 
-    return { storageKey, list, report, follow, readRows, select, readDetail, finals };
+    return { storageKey, TRACK_WINDOW_MS, list, report, follow, readRows, select, readDetail, finals };
 })();

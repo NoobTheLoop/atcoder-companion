@@ -3,61 +3,66 @@
 <title>Offline submission checks</title>
 <pre></pre>
 <script>
+// Fills the form, never clicks Submit itself, and flags a manual click after the
+// task, language or source changed. Open in Chrome, Edge or Brave, or run headless:
+//   msedge --headless=new --virtual-time-budget=20000 --dump-dom file:///.../submit-form.html
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+const code = 'int main() {\n}';
 async function run(mode) {
     const frame = document.createElement('iframe');
     document.body.append(frame);
     const doc = frame.contentDocument;
     doc.body.innerHTML = `<form action="/submit">
-        <select name="data.TaskScreenName"><option value="demo_a">A</option><option value="demo_b">B</option></select>
-        <select name="data.LanguageId"><option value="1">C++ 23 GCC</option><option value="2">Other</option></select>
-        <textarea id="plain-textarea"></textarea>
-        <button id="submit" type="submit" disabled>Submit</button>
+        <select name="data.TaskScreenName"><option value="demo_a">A</option><option value="demo_b" selected>B</option></select>
+        <select name="data.LanguageId"><option value="2" selected>Other</option><option value="1">C++ 23 GCC</option></select>
+        <textarea id="plain-textarea">old</textarea>
+        <button id="submit" type="submit">Submit</button>
     </form>`;
+    const [taskSelect, langSelect] = doc.querySelectorAll('select');
+    const textarea = doc.querySelector('textarea');
     const button = doc.querySelector('button');
-    const response = doc.createElement('input');
-    response.type = 'hidden';
-    response.name = 'cf-turnstile-response';
-    if (mode !== 'late' && mode !== 'missing') button.before(response);
-    if (mode !== 'pending') response.value = 'fixture';
+    if (mode === 'captcha') {
+        // A filled Turnstile token must not trigger a click either.
+        button.insertAdjacentHTML('beforebegin', '<input type="hidden" name="cf-turnstile-response" value="fixture">');
+    }
+    if (mode === 'notask') taskSelect.innerHTML = '<option value="demo_b">B</option>';
     const events = [];
     doc.addEventListener('submit', e => { e.preventDefault(); events.push('submit'); });
-    doc.addEventListener('companion-waiting', () => events.push('waiting'));
-    doc.addEventListener('companion-blocked', () => events.push('blocked'));
-    if (['ready', 'pending', 'late', 'missing'].includes(mode)) button.disabled = false;
+    for (const name of ['waiting', 'blocked', 'mismatch']) {
+        doc.addEventListener('companion-' + name, () => events.push(name));
+    }
     const script = doc.createElement('script');
-    script.dataset.code = 'int main() {}';
+    script.dataset.code = code;
     script.dataset.url = 'https://atcoder.jp/contests/demo/tasks/demo_a';
-    script.dataset.deadline = String(Date.now() + (mode === 'expired' ? -1 : 60000));
+    script.dataset.deadline = String(Date.now() + (mode === 'expired' ? -1 : 300000));
     script.src = new URL('../../../web/inject.js', location.href);
     await new Promise((resolve, reject) => {
         script.onload = resolve;
         script.onerror = reject;
         doc.head.append(script);
     });
-    await delay(20);
-    if (mode === 'pending') response.value = 'fixture';
-    if (mode === 'late') button.before(response);
-    if (mode === 'reset') response.value = '';
-    await delay(10);
-    if (mode === 'edited') doc.querySelector('textarea').value = 'edited';
-    if (mode === 'task') doc.querySelector('select').value = 'demo_b';
-    if (mode === 'language') doc.querySelectorAll('select')[1].value = '2';
-    if (mode === 'manual') doc.querySelector('form').requestSubmit();
+    await delay(50);
+    if (mode === 'filled') {
+        events.push([taskSelect.value, langSelect.value, textarea.value].join('|'));
+    }
+    if (mode === 'edited') textarea.value = 'edited';
+    if (mode === 'crlf') textarea.value = code.replace('\n', '\r\n');
+    if (mode === 'task') taskSelect.value = 'demo_b';
+    if (mode === 'language') langSelect.value = '2';
     if (mode === 'leave') frame.contentWindow.dispatchEvent(new Event('pagehide'));
-    button.disabled = false;
-    await delay(10);
-    button.disabled = true;
-    button.disabled = false;
-    await delay(10);
+    if (['manual', 'edited', 'crlf', 'task', 'language', 'twice'].includes(mode)) button.click();
+    if (mode === 'twice') { textarea.value = 'edited'; button.click(); }
+    await delay(50);
     frame.remove();
     return events.join(',');
 }
 (async () => {
-    const cases = { ready:'submit', delayed:'waiting,submit', manual:'waiting,submit',
-        expired:'blocked', edited:'waiting,blocked', task:'waiting,blocked',
-        language:'waiting,blocked', leave:'waiting', pending:'waiting,submit',
-        late:'waiting,submit', missing:'waiting', reset:'waiting' };
+    const cases = {
+        idle: 'waiting', captcha: 'waiting', filled: 'waiting,demo_a|1|' + code,
+        manual: 'waiting,submit', crlf: 'waiting,submit', twice: 'waiting,submit,submit',
+        edited: 'waiting,mismatch,submit', task: 'waiting,mismatch,submit', language: 'waiting,mismatch,submit',
+        expired: 'blocked', notask: 'blocked', leave: 'waiting'
+    };
     for (const [mode, expected] of Object.entries(cases)) {
         const actual = await run(mode);
         document.querySelector('pre').textContent += mode + (actual === expected ? ' PASS' : ' FAIL ' + actual) + '\n';

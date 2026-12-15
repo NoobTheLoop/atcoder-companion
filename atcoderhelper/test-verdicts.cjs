@@ -20,14 +20,20 @@ async function run() {
     const tracker = new VerdictTracker((_, value) => events.push(value.status));
     try {
         const { token, page } = tracker.begin(url, 'example source');
-        let saved, submit, injected, waiting;
+        let saved, submit, injected, waiting, mismatch;
+        let pagehide = [];
+        const leave = () => pagehide.forEach(fn => fn({ persisted: false }));
         const previous = row('100', 'AC');
         const doc = {
             querySelectorAll: () => [previous],
             querySelector: () => true,
             removeEventListener() {},
             createElement: () => ({ dataset: {} }),
-            addEventListener(name, fn) { if (name === 'submit') submit = fn; if (name === 'companion-waiting') waiting = fn; },
+            addEventListener(name, fn) {
+                if (name === 'submit') submit = fn;
+                if (name === 'companion-waiting') waiting = fn;
+                if (name === 'companion-mismatch') mismatch = fn;
+            },
             head: { appendChild(el) { injected = el; } }
         };
         let onMessage;
@@ -51,7 +57,7 @@ async function run() {
             }
         });
         const context = vm.createContext({
-            window: { addEventListener() {} }, document: doc, location: new URL(page), URL, URLSearchParams, AbortSignal,
+            window: { addEventListener(name, fn) { if (name === 'pagehide') pagehide.push(fn); } }, document: doc, location: new URL(page), URL, URLSearchParams, AbortSignal,
             DOMParser: class { parseFromString() { return doc; } },
             fetch: async () => ({ ok: true, url: 'https://atcoder.jp' + contest + '/submissions/me', text: async () => '' }),
             sessionStorage: {
@@ -72,6 +78,7 @@ async function run() {
         assert.equal(injected.dataset.code, 'example source');
         waiting();
         submit({ target: { querySelector: () => ({ value: 'demo_a' }) } });
+        leave(); // the click navigates away; that must not cancel tracking
         assert.ok(saved && !saved.includes('example source'));
         context.location = new URL('https://atcoder.jp' + contest + '/submissions/me');
         const states = ['WJ', '2 / 8 WA', 'WA'];
@@ -107,6 +114,23 @@ async function run() {
         assert.equal(tracker.get(url).status, 'AC');
         assert.equal(tracker.get(url).memory, '3524 KiB');
         assert.equal(tracker.get(url).pending, false);
+        // A click after the form was edited, or before it was filled, is not tracked as ours.
+        // Closing the tab without clicking frees Submit at once.
+        for (const [action, expected] of [['edit', 'changed'], ['early', 'blocked'], ['close', 'blocked']]) {
+            const attempt = tracker.begin(url, 'another solution');
+            context.location = new URL(attempt.page);
+            doc.querySelectorAll = () => [previous];
+            pagehide = [];
+            await vm.runInContext(script('submit_listener.js'), context);
+            if (action !== 'early') waiting();
+            if (action === 'edit') mismatch();
+            if (action === 'close') leave();
+            else submit({ target: { querySelector: () => ({ value: 'demo_a' }) } });
+            await new Promise(resolve => setImmediate(resolve));
+            assert.equal(tracker.get(url).status, expected, action);
+            assert.equal(tracker.get(url).pending, false);
+        }
+        console.log('Manual click checks passed');
         console.log('Browser handoff, row selection, progress, final verdict and fresh-tab recovery passed');
     } finally {
         tracker.dispose();

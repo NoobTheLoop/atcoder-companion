@@ -150,10 +150,10 @@ For practice, choose **Start practice countdown** and enter 1 to 1440 minutes (d
 
 ## Submit and track a verdict
 
-**Submit sends your current solution to AtCoder.** You can submit without running the samples first. Review the active task and source before clicking.
+**Submit fills the AtCoder form with your current solution. You send it.** You can submit without running the samples first. Review the active task and source before clicking.
 
 1. Select **Submit** in the sidebar. Companion opens AtCoder in your default browser, selects the task and a C++ language, and fills the editor.
-2. Keep the form open. Companion waits up to 60 seconds for verification to finish and Submit to become available. If AtCoder requests human interaction, complete it on the page. Before clicking once, Companion rechecks the task, language and source.
+2. Review the form and **click Submit on AtCoder yourself** within 5 minutes. Companion never clicks Submit and never completes verification for you. If AtCoder asks for verification, complete it on the page first. If you change the task, language or code before clicking, that submission is not tracked. Closing the tab without clicking frees **Submit** in VS Code.
 3. **Once VS Code shows a submission number, you can close the tab.** Keep VS Code and the signed-in browser running. The sidebar shows judging progress, the final verdict, and execution time and memory when available.
 
 The open page reports verdict changes quickly. After four seconds without progress, the browser extension checks **My Submissions** in the background. It looks for a new C++ submission for the same task, then follows that exact ID. It allows 30 seconds to identify the submission and up to 210 seconds from submission to follow judging.
@@ -180,7 +180,7 @@ Tracking starts with new submissions made through Companion. Use **My submission
 | Clicking the browser icon does nothing | Open a solutions folder in VS Code. Check that only one Companion workspace is listening on `localhost:10043`. Reload the browser extension, refresh the task page and try again. |
 | The sidebar is missing | Open the Command Palette and run **AtCoder Companion: Open Testcases Sidebar**. |
 | The compiler cannot be found | Run **AtCoder Companion: Choose C++ Compiler** and select a GCC-compatible executable. |
-| Submit is disabled | Select a uniquely linked solution and check whether that task already has a pending submission. |
+| Submit is disabled | Select a uniquely linked solution and check whether that task already has a pending submission. To give up on a pending one, click **Cancel tracking**. If you may already have clicked Submit on AtCoder, check **My Submissions** first. |
 | The form is waiting | Check the default browser profile, AtCoder sign-in and any requested verification. |
 | A submission number is visible but the verdict is stale | Click the number in VS Code to open the official detail page. Reload it if it was already open during an extension update. The page can refresh the latest unfinished record for that task. |
 | Result unconfirmed with no submission number | Check **My Submissions** on AtCoder before retrying. A form click alone does not prove that AtCoder received the code. |
@@ -201,4 +201,4 @@ node --test src/test/background.cjs
 node node_modules/mocha/bin/mocha.js --ui tdd "out/test/*.test.js" --exclude "out/test/extension.test.js"
 ```
 
-Open [submit-form.html](atcoderhelper/src/test/submit-form.html) locally in Brave or Chrome to exercise form readiness and duplicate-click prevention. For interactive development, open `atcoderhelper/` in VS Code and press **F5** to launch an Extension Development Host. Close other Companion workspaces first to free the local port.
+Open [submit-form.html](atcoderhelper/src/test/submit-form.html) locally in Brave, Chrome or Edge to check that the form is filled, never submitted automatically, and that edits before a manual click are detected. For interactive development, open `atcoderhelper/` in VS Code and press **F5** to launch an Extension Development Host. Close other Companion workspaces first to free the local port.

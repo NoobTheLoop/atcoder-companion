@@ -10,6 +10,7 @@ import { judge } from './judge';
 import { getHtml } from './ui/html';
 
 import { normalizeTaskUrl } from './sessions';
+import { findFileDocument, isFileDocument } from './documents';
 import type { Verdict } from './verdicts';
 import { submissionReport, verdictGroup } from './analytics';
 import type { TimerDisplay } from './contestTimer';
@@ -26,16 +27,14 @@ export interface ProblemMeta {
     submit?: (code: string) => Promise<void>;
     verdict?: Verdict;
     onSamplesChanged?: (samples: any[]) => void;
+    tracking?: { mayHaveSubmitted(): boolean; cancel(): boolean };
 }
 
 async function resolveCppDocument(
     preferredPath?: string
 ): Promise<{ path: string; doc?: vscode.TextDocument } | null> {
     if (preferredPath) {
-        const normalizedTarget = preferredPath.toLowerCase();
-        const openDoc = vscode.workspace.textDocuments.find(
-            (d) => d.uri.fsPath.toLowerCase() === normalizedTarget
-        );
+        const openDoc = findFileDocument(vscode.workspace.textDocuments, preferredPath);
         if (openDoc) {
             return { path: openDoc.uri.fsPath, doc: openDoc };
         }
@@ -46,14 +45,13 @@ async function resolveCppDocument(
         return null;
     }
 
+    const isCppFile = (doc: vscode.TextDocument) => isFileDocument(doc) && doc.uri.fsPath.toLowerCase().endsWith('.cpp');
     const active = vscode.window.activeTextEditor;
-    if (active && active.document.uri.fsPath.toLowerCase().endsWith('.cpp')) {
+    if (active && isCppFile(active.document)) {
         return { path: active.document.uri.fsPath, doc: active.document };
     }
 
-    const visible = vscode.window.visibleTextEditors.find((x) =>
-        x.document.uri.fsPath.toLowerCase().endsWith('.cpp')
-    );
+    const visible = vscode.window.visibleTextEditors.find((x) => isCppFile(x.document));
     if (visible) {
         return { path: visible.document.uri.fsPath, doc: visible.document };
     }
@@ -196,6 +194,25 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
                 } catch (err) {
                     reply({ type: 'submit_error', error: err instanceof Error ? err.message : 'Submission failed.' });
                 }
+                return;
+            }
+
+            const tracking = this._meta.tracking;
+            if (message.type === 'cancel_tracking' && tracking) {
+                if (tracking.mayHaveSubmitted()) {
+                    const open = 'Open My Submissions';
+                    const choice = await vscode.window.showWarningMessage(
+                        'Your solution may already have been submitted. Check My Submissions on AtCoder before you submit again.',
+                        { modal: true }, 'Cancel tracking', open);
+                    if (choice === open) {
+                        const mine = activeUrl.replace(/\/tasks\/.*$/, '/submissions/me');
+                        await vscode.env.openExternal(vscode.Uri.parse(mine));
+                    }
+                    if (choice !== 'Cancel tracking') {
+                        return;
+                    }
+                }
+                tracking.cancel();
                 return;
             }
 

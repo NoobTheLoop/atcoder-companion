@@ -1,0 +1,149 @@
+import { fakeDocument, fakeView, resetVscode, vscode } from './vscodeStub';
+import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { TestcaseSidebarProvider } from '../panel';
+import { StressPanel } from '../stressPanel';
+import { findFileDocument } from '../documents';
+
+const url = 'https://atcoder.jp/contests/abc001/tasks/abc001_a';
+
+function memento() {
+    const values = new Map<string, unknown>();
+    return {
+        get: (key: string) => values.get(key),
+        update: async (key: string, value: unknown) => { values.set(key, value); },
+        keys: () => [...values.keys()]
+    } as any;
+}
+
+async function submitWith(documents: any[], cppPath: string) {
+    vscode.workspace.textDocuments = documents;
+    const submitted: string[] = [];
+    const provider = new TestcaseSidebarProvider();
+    provider.showProblem([], { url, cppPath, submit: async code => { submitted.push(code); } }, false);
+    const view = fakeView();
+    provider.resolveWebviewView(view.view);
+    await view.send({ type: 'submit', revision: String((provider as any).revision), problemUrl: url });
+    return { submitted, posted: view.posted };
+}
+
+suite('Linked source documents', () => {
+    setup(resetVscode);
+
+    test('submit saves and sends the file, not a git diff document with the same path', async () => {
+        const file = path.join(os.tmpdir(), 'solution.cpp');
+        const git = fakeDocument('git', file, 'old committed text');
+        const real = fakeDocument('file', file, 'current editor text', true);
+        const { submitted, posted } = await submitWith([git, real], file);
+        assert.deepEqual(posted.filter(m => m.type === 'submit_error'), []);
+        assert.equal(git.saved, 0);
+        assert.equal(real.saved, 1);
+        assert.deepEqual(submitted, ['current editor text']);
+    });
+
+    test('submit opens the file from disk when only a git document is open', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-test-'));
+        const file = path.join(dir, 'solution.cpp');
+        fs.writeFileSync(file, 'disk text');
+        vscode.workspace.openTextDocument = async (fsPath: string) =>
+            fakeDocument('file', fsPath, fs.readFileSync(fsPath, 'utf8'));
+        try {
+            const { submitted } = await submitWith([fakeDocument('git', file, 'old committed text')], file);
+            assert.deepEqual(submitted, ['disk text']);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('findFileDocument skips virtual documents and folds case only on Windows', () => {
+        const docs = [fakeDocument('git', '/w/A.cpp', ''), fakeDocument('file', '/w/A.cpp', '')];
+        assert.equal(findFileDocument(docs, '/w/A.cpp', 'linux'), docs[1]);
+        assert.equal(findFileDocument(docs, '/w/a.cpp', 'linux'), undefined);
+        assert.equal(findFileDocument(docs, '/w/a.cpp', 'win32'), docs[1]);
+        assert.equal(findFileDocument([docs[0]], '/w/A.cpp', 'win32'), undefined);
+    });
+
+    test('path case is ignored only on Windows', async () => {
+        const file = path.join(os.tmpdir(), 'Solution.cpp');
+        const real = fakeDocument('file', file.toUpperCase(), 'editor text');
+        vscode.workspace.openTextDocument = async (fsPath: string) => fakeDocument('file', fsPath, 'opened from disk');
+        const { submitted } = await submitWith([real], file);
+        // On other platforms the differently cased document is another file; the missing link is reported.
+        assert.deepEqual(submitted, process.platform === 'win32' ? ['editor text'] : []);
+    });
+
+    test('without a linked path, a git editor is never chosen as the solution', async () => {
+        const file = path.join(os.tmpdir(), 'solution.cpp');
+        const git = fakeDocument('git', file, 'old committed text');
+        const real = fakeDocument('file', file, 'current editor text');
+        vscode.window.activeTextEditor = { document: git };
+        vscode.window.visibleTextEditors = [{ document: git }, { document: real }];
+        vscode.workspace.textDocuments = [git, real];
+        const submitted: string[] = [];
+        const provider = new TestcaseSidebarProvider();
+        provider.showProblem([], { url, submit: async code => { submitted.push(code); } }, false);
+        const view = fakeView();
+        provider.resolveWebviewView(view.view);
+        await view.send({ type: 'submit', revision: String((provider as any).revision), problemUrl: url });
+        assert.deepEqual(submitted, ['current editor text']);
+    });
+
+    suite('Cancel tracking', () => {
+        async function cancelWith(maySent: boolean, choice?: string) {
+            const prompts: string[] = [];
+            const opened: string[] = [];
+            let cancelled = 0;
+            vscode.window.showWarningMessage = async (text: string, options: any, ...items: string[]) => {
+                assert.equal(options?.modal, true);
+                prompts.push(text + ' [' + items.join('|') + ']');
+                return choice;
+            };
+            vscode.env.openExternal = async (uri: any) => { opened.push(uri.toString()); return true; };
+            const provider = new TestcaseSidebarProvider();
+            const tracking = { mayHaveSubmitted: () => maySent, cancel: () => { cancelled++; return true; } };
+            provider.showProblem([], { url, tracking } as any, false);
+            const view = fakeView();
+            provider.resolveWebviewView(view.view);
+            await view.send({ type: 'cancel_tracking', revision: String((provider as any).revision), problemUrl: url });
+            return { prompts, opened, cancelled };
+        }
+
+        test('cancels at once when nothing can have been sent', async () => {
+            assert.deepEqual(await cancelWith(false), { prompts: [], opened: [], cancelled: 1 });
+        });
+
+        test('asks to check My Submissions first when a submission may have been sent', async () => {
+            const check = await cancelWith(true, 'Open My Submissions');
+            assert.equal(check.prompts.length, 1);
+            assert.match(check.prompts[0], /My Submissions/);
+            assert.deepEqual(check.opened, ['https://atcoder.jp/contests/abc001/submissions/me']);
+            assert.equal(check.cancelled, 0);
+            assert.equal((await cancelWith(true, undefined)).cancelled, 0);
+            assert.equal((await cancelWith(true, 'Cancel tracking')).cancelled, 1);
+        });
+    });
+
+    test('stress testing saves dirty file documents, not git documents', async () => {
+        const dir = os.tmpdir();
+        const [solution, generator, reference] = ['sol.cpp', 'gen.cpp', 'ref.cpp'].map(name => path.join(dir, name));
+        const state = memento();
+        await state.update('atcoderhelper.stress.v1:' + solution, { generator, reference });
+        const controller = new AbortController();
+        const docs = [generator, reference, solution].flatMap(file => [
+            fakeDocument('git', file, 'old'), fakeDocument('file', file, 'new', true)
+        ]);
+        docs[5].save = async function () {
+            this.saved++;
+            this.isDirty = false;
+            controller.abort(); // stop before anything is compiled
+            return true;
+        };
+        vscode.workspace.textDocuments = docs;
+        const replies: any[] = [];
+        await new StressPanel(state, solution).start(1, 1, { signal: controller.signal }, reply => replies.push(reply));
+        assert.deepEqual(docs.map(doc => doc.saved), [0, 1, 0, 1, 0, 1]);
+        assert.equal(replies.at(-1).status, 'cancelled');
+    });
+});

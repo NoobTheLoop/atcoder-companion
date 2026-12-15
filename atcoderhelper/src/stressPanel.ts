@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { StressFiles, stressTest, validateStress } from './stress';
 import { RunOptions } from './runner';
+import { findFileDocument, samePath } from './documents';
 
 export class StressPanel {
     private failure?: { input: string; output: string };
@@ -28,7 +29,7 @@ export class StressPanel {
         if (selected?.length) {
             const file = selected[0].fsPath;
             const other = role === 'generator' ? this.files.reference : this.files.generator;
-            if ([this.solution, other].some(value => value?.toLowerCase() === file.toLowerCase())) {
+            if ([this.solution, other].some(value => value !== undefined && samePath(value, file))) {
                 throw new Error('Choose three different C++ files.');
             }
             this.files = { ...this.files, [role]: file };
@@ -52,7 +53,7 @@ export class StressPanel {
         validateStress(config);
         for (const file of [config.generator, config.reference, config.solution]) {
             options.signal?.throwIfAborted();
-            const doc = vscode.workspace.textDocuments.find(d => d.uri.fsPath === file);
+            const doc = findFileDocument(vscode.workspace.textDocuments, file);
             if (doc?.isDirty && (!await doc.save() || doc.isDirty)) {
                 throw new Error('Save ' + path.basename(file) + ' before starting.');
             }

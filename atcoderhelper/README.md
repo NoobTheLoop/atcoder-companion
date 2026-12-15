@@ -17,7 +17,7 @@ Import AtCoder samples, run C++ solutions locally, and follow official verdicts 
 
 ## Submissions
 
-**Submit sends a real solution to AtCoder.** Keep the form open until VS Code shows the submission number. Complete any requested verification on AtCoder. You can then close the tab while keeping your browser and VS Code running.
+**Submit fills the AtCoder form; you send it.** Review the task, language and code, complete any requested verification, then click **Submit** on AtCoder within 5 minutes. Keep the tab open until VS Code shows the submission number. You can then close the tab while keeping your browser and VS Code running.
 
 Expand **Submissions** for workspace history and statistics. If a verdict stalls, click its number to refresh the result from the official page. If no number appears, check **My Submissions** before retrying.
 

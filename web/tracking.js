@@ -1,6 +1,8 @@
 // Jobs exist only in this document's memory. Never receive solution text.
 const jobs = new Map();
 const tracker = globalThis.atcoderVerdicts;
+// How long judging is followed after the click. Keep in sync with src/verdicts.ts.
+const TRACK_WINDOW_MS = 210000;
 const requests = new Map();
 let idle;
 
@@ -83,14 +85,14 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
     }
     const match = /^https:\/\/atcoder\.jp(\/contests\/[\w-]+)\/tasks\/[\w-]+$/.exec(url);
     if (!match || !Number.isSafeInteger(before) || !Number.isSafeInteger(sent) ||
-        sent > Date.now() || sent + 210000 <= Date.now() || (id && !/^\d{1,16}$/.test(id))) {
+        sent > Date.now() || sent + TRACK_WINDOW_MS <= Date.now() || (id && !/^\d{1,16}$/.test(id))) {
         respond(false);
         return;
     }
     if (old?.id && !id) return respond(true);
     clearTimeout(idle);
     clearTimeout(old?.timer);
-    const job = { token, url, id, status, before, sent, until: sent + 210000,
+    const job = { token, url, id, status, before, sent, until: sent + TRACK_WINDOW_MS,
         contest: match[1], task: new URL(url).pathname };
     jobs.set(token, job);
     schedule(job, 4000);
