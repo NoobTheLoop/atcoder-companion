@@ -1,4 +1,4 @@
-import { fakeDocument, fakeView, resetVscode, vscode } from './vscodeStub';
+import { fakeDocument, fakeView, resetVscode, settings, vscode } from './vscodeStub';
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -122,6 +122,36 @@ suite('Linked source documents', () => {
             assert.equal(check.cancelled, 0);
             assert.equal((await cancelWith(true, undefined)).cancelled, 0);
             assert.equal((await cancelWith(true, 'Cancel tracking')).cancelled, 1);
+        });
+    });
+
+    suite('Time limit', () => {
+        async function limitWith(meta: object, input?: string) {
+            const prompts: any[] = [];
+            const changes: unknown[] = [];
+            vscode.window.showInputBox = async (options: any) => { prompts.push(options); return input; };
+            const provider = new TestcaseSidebarProvider();
+            provider.showProblem([], { url, onLimitChanged: (l: unknown) => changes.push(l), ...meta } as any, false);
+            const view = fakeView();
+            provider.resolveWebviewView(view.view);
+            const shown = Number(view.view.webview.html.match(/data-ms="(\d+)"/)?.[1]);
+            await view.send({ type: 'edit_limit', revision: String((provider as any).revision), problemUrl: url });
+            return { shown, prompts, changes, posted: view.posted.filter(m => m.type === 'limit').map(m => m.timeLimitMs) };
+        }
+
+        test('uses the override, then the imported limit, then the configured default', async () => {
+            settings.timeLimitMs = 4000;
+            assert.equal((await limitWith({ timeLimitMs: 750, importedTimeLimitMs: 3000 })).shown, 750);
+            assert.equal((await limitWith({ importedTimeLimitMs: 3000 })).shown, 3000);
+            assert.equal((await limitWith({})).shown, 4000);
+        });
+
+        test('clearing the override returns to the imported limit', async () => {
+            settings.timeLimitMs = 4000;
+            const result = await limitWith({ timeLimitMs: 750, importedTimeLimitMs: 3000 }, '');
+            assert.match(result.prompts[0].prompt, /AtCoder.*3000 ms/);
+            assert.deepEqual(result.changes, [undefined]);
+            assert.deepEqual(result.posted, [3000]);
         });
     });
 

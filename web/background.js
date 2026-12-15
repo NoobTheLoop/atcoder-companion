@@ -73,8 +73,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (message.type === 'companionImport' || message.type === 'companionContest') {
         const page = new URL(sender.url).pathname;
         if (message.type === 'companionImport' && /^\/contests\/[\w-]+\/tasks\/[\w-]+\/?$/.test(page)) {
-            const { title, samples, schedule } = message;
-            sendToVSCode(base, '', { url: sender.url, title, samples, schedule }).then(respond);
+            const { title, samples, schedule, timeLimitMs } = message;
+            sendToVSCode(base, '', { url: sender.url, title, samples, schedule, timeLimitMs }).then(respond);
         } else if (message.type === 'companionContest' && /^\/contests\/[\w-]+(?:\/tasks)?\/?$/.test(page)) {
             sendToVSCode(base, 'contest', { url: sender.url, schedule: message.schedule }).then(respond);
         } else {

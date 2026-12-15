@@ -21,6 +21,7 @@ export interface ProblemMeta {
     title?: string;
     subtitle?: string;
     timeLimitMs?: number;
+    importedTimeLimitMs?: number;
     onLimitChanged?: (limit?: number) => void;
     url?: string;
     cppPath?: string;
@@ -99,10 +100,15 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
         return resolveLimit(undefined, vscode.workspace.getConfiguration('atcoderhelper').get('timeLimitMs'));
     }
 
+    /** The user's override, then the limit imported from AtCoder, then the configured default. */
+    private get timeLimit() {
+        return resolveLimit(this._meta.timeLimitMs, this._meta.importedTimeLimitMs, this.defaultTimeLimit);
+    }
+
     public refreshLimit() {
         void this._view?.webview.postMessage({
             type: 'limit', revision: String(this.revision),
-            timeLimitMs: resolveLimit(this._meta.timeLimitMs, this.defaultTimeLimit)
+            timeLimitMs: this.timeLimit
         });
     }
 
@@ -220,9 +226,11 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
                 const override = this._meta.onLimitChanged;
                 const value = await vscode.window.showInputBox({
                     title: override ? 'Local time limit for ' + this._meta.title : 'Default local time limit',
-                    value: String(resolveLimit(this._meta.timeLimitMs, this.defaultTimeLimit)),
+                    value: String(this.timeLimit),
                     prompt: override
-                        ? 'Milliseconds per case. Clear to use the default (' + this.defaultTimeLimit + ' ms).'
+                        ? 'Milliseconds per case. Clear to use ' + (validLimit(this._meta.importedTimeLimitMs)
+                            ? "AtCoder's limit (" + this._meta.importedTimeLimitMs + ' ms).'
+                            : 'the default (' + this.defaultTimeLimit + ' ms).')
                         : 'Milliseconds per case for all problems without an override. Clear to reset.',
                     validateInput: input => !input.trim() || (/^\d+$/.test(input.trim()) && validLimit(Number(input)))
                         ? undefined : 'Enter a whole number from 1 to 600000 ms.'
@@ -292,7 +300,7 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
                             throw new Error('Open a C++ solution first.');
                         }
                         await this.stress.start(message.seed, message.count, {
-                            signal, compiler, timeLimitMs: resolveLimit(this._meta.timeLimitMs, this.defaultTimeLimit),
+                            signal, compiler, timeLimitMs: this.timeLimit,
                             outputLimitMiB: vscode.workspace.getConfiguration('atcoderhelper').get<number>('outputLimitMiB')
                         }, reply);
                         return;
@@ -465,7 +473,7 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
             title,
             url,
             subtitle: this._meta.subtitle,
-            timeLimitMs: resolveLimit(this._meta.timeLimitMs, this.defaultTimeLimit),
+            timeLimitMs: this.timeLimit,
             revision: ++this.revision,
             hasProblem: this._hasProblem
         });

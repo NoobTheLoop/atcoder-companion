@@ -90,6 +90,7 @@ export function activate(
             submit: code => submit(session.url, code),
             verdict: tracker.get(session.url) ?? history.latest(session.url),
             timeLimitMs: session.timeLimitMs,
+            importedTimeLimitMs: session.importedTimeLimitMs,
             onLimitChanged: limit => sessions.updateLimit(session.url, limit),
             onSamplesChanged: samples => sessions.updateSamples(session.url, samples),
             tracking: {
@@ -388,7 +389,7 @@ export function activate(
                 await vscode.window.showTextDocument(doc);
 
                 timer.follow(data.url, data.schedule);
-                const session = sessions.open(data.url, rawTitle, filename, data.samples);
+                const session = sessions.open(data.url, rawTitle, filename, data.samples, data.timeLimitMs);
                 display(session, folder, true);
                 await sessions.flush();
                 res.json({

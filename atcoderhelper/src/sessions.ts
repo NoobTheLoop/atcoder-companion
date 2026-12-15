@@ -1,5 +1,6 @@
 import type { Memento } from 'vscode';
 import * as path from 'node:path';
+import { validLimit } from './timeLimit';
 
 export interface Sample {
     input: string;
@@ -10,7 +11,10 @@ export interface ProblemSession {
     title: string;
     url: string;
     filename: string;
+    /** The user's override. */
     timeLimitMs?: number;
+    /** The limit read from the task page at the last import that found one. */
+    importedTimeLimitMs?: number;
     samples: Sample[];
     /** The samples from the last import, kept apart from the user's edits. Missing in older sessions. */
     imported?: Sample[];
@@ -122,12 +126,13 @@ export class SessionStore {
         return filename;
     }
 
-    open(url: string, title: string, filename: string, samples: Sample[]) {
+    open(url: string, title: string, filename: string, samples: Sample[], importedTimeLimitMs?: unknown) {
         this.active = normalizeTaskUrl(url);
         const previous = this.current;
         const session = {
             url, title,
             timeLimitMs: previous?.timeLimitMs,
+            importedTimeLimitMs: validLimit(importedTimeLimitMs) ? importedTimeLimitMs : previous?.importedTimeLimitMs,
             filename: previous?.filename ?? filename,
             samples: previous && edited(previous) ? previous.samples : samples,
             imported: samples

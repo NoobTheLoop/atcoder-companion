@@ -165,6 +165,15 @@ suite('Local server', function () {
         assert.equal(prompts.length, 2);
     });
 
+    test('import passes the task time limit to the sidebar', async () => {
+        const meta = () => (testcaseSidebar as any)._meta;
+        const body = (timeLimitMs: unknown) => ({ body: { url: task, title: 'A - Demo', samples: [], timeLimitMs } });
+        assert.equal((await send('POST', '/', body(3000))).status, 200);
+        assert.equal(meta().importedTimeLimitMs, 3000);
+        assert.equal((await send('POST', '/', body('fast'))).status, 200, 'a bad limit does not block the import');
+        assert.equal(meta().importedTimeLimitMs, 3000);
+    });
+
     test('large imports fit and every error is JSON', async () => {
         const big = 'x'.repeat(1024 * 1024);
         const samples = [sample(big, big), sample(big, big), sample(big, big)];

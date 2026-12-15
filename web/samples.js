@@ -114,5 +114,20 @@ globalThis.atcoderSamples = (() => {
         return samples;
     }
 
-    return { getSamples };
+    // The header above the statement reads "Time Limit: 2 sec / Memory Limit: 1024 MiB"
+    // or "実行時間制限: 2 sec / メモリ制限: 1024 MiB". Older pages use ms, 秒 or no spaces.
+    function getTimeLimit() {
+        for (const p of document.querySelectorAll('p')) {
+            if (p.closest('#task-statement')) continue;
+            const text = normalizeDigits((p.textContent || '').replace(/\s+/g, ' '));
+            const match = text.match(/(?:Time Limit|実行時間制限)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(ms|msec|ミリ秒|sec|s|秒)?/i);
+            if (!match) continue;
+            const value = Number(match[1]);
+            const ms = /^(ms|msec|ミリ秒)$/i.test(match[2] || '') ? value : value * 1000;
+            const rounded = Math.round(ms);
+            return rounded >= 1 && rounded <= 600000 ? rounded : undefined;
+        }
+    }
+
+    return { getSamples, getTimeLimit };
 })();

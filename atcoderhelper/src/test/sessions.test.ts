@@ -52,6 +52,29 @@ suite('Workspace sessions', () => {
         }
     });
 
+    test('a user override beats the imported limit, which beats the configured default', () => {
+        assert.equal(resolveLimit(750, 3000, 5000), 750);
+        assert.equal(resolveLimit(undefined, 3000, 5000), 3000);
+        assert.equal(resolveLimit(undefined, undefined, 5000), 5000);
+        assert.equal(resolveLimit(0, 'x', 5000), 5000);
+        assert.equal(resolveLimit(undefined, undefined, undefined), 2000);
+    });
+
+    test('keeps the imported time limit apart from the override', async () => {
+        const state = workspace();
+        const store = new SessionStore(state, fail);
+        assert.equal(store.open(url, 'A', 'A.cpp', original, 3000).importedTimeLimitMs, 3000);
+        store.updateLimit(url, 750);
+        assert.equal(store.open(url, 'A', 'A.cpp', original).importedTimeLimitMs, 3000, 'kept when a reimport finds none');
+        const session = store.open(url, 'A', 'A.cpp', original, 2500);
+        assert.equal(session.importedTimeLimitMs, 2500);
+        assert.equal(session.timeLimitMs, 750);
+        await store.flush();
+        assert.equal(new SessionStore(state, fail).current?.importedTimeLimitMs, 2500);
+        assert.equal(store.open(url + 'b', 'B', 'B.cpp', original, 0).importedTimeLimitMs, undefined, 'invalid limits are ignored');
+        await store.flush();
+    });
+
     test('overrides survive reopening and reset independently of other tasks', async () => {
         const state = workspace();
         const store = new SessionStore(state, fail);

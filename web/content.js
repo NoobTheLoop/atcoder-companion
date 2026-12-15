@@ -54,7 +54,8 @@
                 type: 'companionImport',
                 title: getProblemTitle(),
                 schedule,
-                samples: globalThis.atcoderSamples.getSamples()
+                samples: globalThis.atcoderSamples.getSamples(),
+                timeLimitMs: globalThis.atcoderSamples.getTimeLimit()
             };
             const result = await chrome.runtime.sendMessage(message);
             if (!result?.ok) {

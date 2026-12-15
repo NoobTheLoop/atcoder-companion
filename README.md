@@ -91,10 +91,10 @@ The checker trims lines, collapses whitespace within each line and skips blank l
 
 | Setting | Default | Range |
 | --- | --- | --- |
-| `atcoderhelper.timeLimitMs` | 2,000 ms per case, excluding compilation | 1–600,000 ms |
+| `atcoderhelper.timeLimitMs` | 2,000 ms per case, excluding compilation. Used when a task has no imported limit | 1–600,000 ms |
 | `atcoderhelper.outputLimitMiB` | 10 MiB of standard output per case | 1–64 MiB |
 
-Use the **clock beside the problem name** to override the time limit for an imported task. Clear the field to restore the default. On an unlinked file, this control edits the default. All cases in a batch use the same limit.
+Importing a task reads its time limit from AtCoder, in English or Japanese, in seconds or milliseconds. Use the **clock beside the problem name** to override it. Clear the field to return to AtCoder's limit, or to the default when none was imported. The order is: your override, then the imported limit, then `atcoderhelper.timeLimitMs`. On an unlinked file, this control edits the default. All cases in a batch use the same limit.
 
 The first byte over the output limit stops that case with **OLE**. The sidebar keeps the first 64 KiB for inspection, and **Run All** continues. Debug output is counted separately. Local limits do not change AtCoder's judging rules.
 
@@ -114,11 +114,13 @@ Click the gear in the Testcases sidebar to change **Cpp Standard**, **Optimizati
 
 | Preset | Flags |
 |---|---|
-| Custom (default) | Selected optimization, initially `-O0` |
+| Custom (default) | Selected optimization, initially `-O2` |
 | Debug | `-O0 -g -DLOCAL` |
 | Release | `-O2 -DNDEBUG` |
 
-Select C++17 (default), C++20 or C++23. The standard and extra flags apply to every preset. Add one argument per list item. For example, add `-Wall` and `-Wextra` separately. For an include directory add `-I` and the unquoted directory path as two items. Use the dedicated controls for optimization and standard. Companion manages the output file and dependency tracking. Build warnings appear under **Output → AtCoder C++**.
+Select C++17 (default), C++20 or C++23, or their GNU variants (`gnu++17`, `gnu++20`, `gnu++23`) to enable GCC extensions. The standard and extra flags apply to every preset. Add one argument per list item. For example, add `-Wall` and `-Wextra` separately. For an include directory add `-I` and the unquoted directory path as two items. Use the dedicated controls for optimization and standard. Companion manages the output file and dependency tracking. Build warnings appear under **Output → AtCoder C++**.
+
+**Deep recursion on Windows (MinGW):** programs get a 2 MiB stack by default, so a DFS or recursion about a million levels deep crashes locally even though it passes on AtCoder. Add `-Wl,--stack,268435456` as a single Compiler Flags item to give local builds a 256 MiB stack. Linux and macOS use `ulimit -s` instead, so this flag does not apply there.
 
 Compiler Path and Compiler Flags are machine-specific user settings. A new run picks up changes automatically. Each Run All batch or stress test uses one settings snapshot. Stress helpers and the solution share these settings. Local choices do not change the language or flags used by AtCoder.
 

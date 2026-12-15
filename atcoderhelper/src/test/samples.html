@@ -48,7 +48,7 @@ function page(layout, shown) {
         <span class="lang-${other}" style="display:none">${decoy}</span></span></div>`;
 }
 
-async function run(html) {
+async function run(html, read = samples => samples.getSamples()) {
     const frame = document.createElement('iframe');
     document.body.append(frame);
     const doc = frame.contentDocument;
@@ -60,7 +60,7 @@ async function run(html) {
         script.onerror = reject;
         doc.head.append(script);
     });
-    const result = JSON.stringify(frame.contentWindow.atcoderSamples.getSamples());
+    const result = JSON.stringify(read(frame.contentWindow.atcoderSamples));
     frame.remove();
     return result;
 }
@@ -74,6 +74,24 @@ async function run(html) {
     for (const [name, html] of Object.entries(cases)) {
         const actual = await run(html);
         document.querySelector('pre').textContent += name + (actual === expected ? ' PASS' : ' FAIL ' + actual) + '\n';
+    }
+    // The limit sits in the header above the statement. Statement text never counts.
+    const header = text => `<span class="h2">A - Demo</span><hr><p>${text}</p>`
+        + `<div id="task-statement"><p>Time Limit: 9 sec is mentioned in this statement.</p></div>`;
+    const limits = {
+        'limit en sec': [header('Time Limit: 2 sec / Memory Limit: 1024 MiB'), 2000],
+        'limit ja sec': [header('実行時間制限: 2 sec / メモリ制限: 1024 MiB'), 2000],
+        'limit decimal': [header('Time Limit: 2.5 sec / Memory Limit: 1024 MiB'), 2500],
+        'limit ja old': [header('実行時間制限 : 3sec / メモリ制限 : 256MB'), 3000],
+        'limit en ms': [header('Time Limit: 5250 ms / Memory Limit: 1024 MiB'), 5250],
+        'limit ja ms': [header('実行時間制限: 1500 ミリ秒 / メモリ制限: 1024 MiB'), 1500],
+        'limit ja 秒': [header('実行時間制限: 4 秒 / メモリ制限: 1024 MiB'), 4000],
+        'limit missing': [`<div id="task-statement"><p>Time Limit: 9 sec</p></div>`, undefined]
+    };
+    for (const [name, [html, ms]] of Object.entries(limits)) {
+        const actual = await run(html, samples => samples.getTimeLimit() ?? null);
+        const want = JSON.stringify(ms ?? null);
+        document.querySelector('pre').textContent += name + (actual === want ? ' PASS' : ' FAIL ' + actual) + '\n';
     }
 })().catch(e => document.querySelector('pre').textContent += String(e));
 </script>

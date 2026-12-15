@@ -157,12 +157,12 @@ test('imports go through the worker to fixed endpoints, with the sender page as 
     const page = url + '?lang=en';
     const samples = [{ input: '1\n', output: '2\n' }];
     assert.deepEqual(await b.send({ type: 'companionImport', url: 'https://evil.example/', endpoint: 'verdict',
-        title: 'A - Demo', samples, schedule: undefined }, { url: page }), { ok: true });
+        title: 'A - Demo', samples, schedule: undefined, timeLimitMs: 2500 }, { url: page }), { ok: true });
     const overview = 'https://atcoder.jp' + contest;
     const schedule = { start: 1, end: 2 };
     assert.deepEqual(await b.send({ type: 'companionContest', schedule }, { url: overview }), { ok: true });
     assert.deepEqual(b.calls, [
-        { address: 'http://localhost:10043/', body: { url: page, title: 'A - Demo', samples } },
+        { address: 'http://localhost:10043/', body: { url: page, title: 'A - Demo', samples, timeLimitMs: 2500 } },
         { address: 'http://localhost:10043/contest', body: { url: overview, schedule } }
     ]);
 });

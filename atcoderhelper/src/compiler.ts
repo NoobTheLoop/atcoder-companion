@@ -28,8 +28,8 @@ export function compilerSettings(config: WorkspaceConfiguration): CompilerSettin
 // Each list entry is one argv element, including paths containing spaces.
 // The extension owns the output, language mode and Make dependency stream.
 export function compilerArgs(settings: CompilerSettings = {}) {
-    const { cppStandard = 'c++17', optimization = 'O0', buildPreset = 'Custom', compilerFlags = [] } = settings;
-    if (!['c++17', 'c++20', 'c++23'].includes(cppStandard) ||
+    const { cppStandard = 'c++17', optimization = 'O2', buildPreset = 'Custom', compilerFlags = [] } = settings;
+    if (!['c++17', 'c++20', 'c++23', 'gnu++17', 'gnu++20', 'gnu++23'].includes(cppStandard) ||
         !['O0', 'O1', 'O2', 'O3', 'Og', 'Os'].includes(optimization) ||
         !Object.hasOwn(presets, buildPreset)) {
         throw new Error('Check the C++ standard, optimization and build preset in AtCoder Companion settings.');

@@ -34,11 +34,30 @@ suite('Compiler configuration', function () {
     });
     const run = (compiler: CompilerSettings = {}): Promise<any> => runCpp(dir, '', source, { compiler });
 
+    test('defaults to O2 and offers GNU standards, matching the settings', async () => {
+        const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8'));
+        const props = manifest.contributes.configuration.properties;
+        assert.equal(props['atcoderhelper.optimization'].default, 'O2');
+        assert.match(props['atcoderhelper.optimization'].description, /default/i);
+        assert.deepEqual(props['atcoderhelper.cppStandard'].enum,
+            ['c++17', 'c++20', 'c++23', 'gnu++17', 'gnu++20', 'gnu++23']);
+        for (const cppStandard of props['atcoderhelper.cppStandard'].enum) {
+            assert.equal(compilerArgs({ cppStandard })[0], '-std=' + cppStandard);
+        }
+        for (const optimization of props['atcoderhelper.optimization'].enum) {
+            assert.equal(compilerArgs({ optimization })[1], '-' + optimization);
+        }
+        assert.equal(compilerArgs({ optimization: props['atcoderhelper.optimization'].default })[1], compilerArgs()[1]);
+        assert.match((await run({ cppStandard: 'gnu++17' })).output, /^20\d{4} 1$/);
+    });
+
     test('maps presets and keeps arguments separate', () => {
-        assert.deepEqual(compilerArgs().slice(0, 2), ['-std=c++17', '-O0']);
+        assert.deepEqual(compilerArgs().slice(0, 2), ['-std=c++17', '-O2']);
         assert.deepEqual(compilerArgs({ buildPreset: 'Debug' }).slice(1, 4), ['-O0', '-g', '-DLOCAL']);
         assert.deepEqual(compilerArgs({ buildPreset: 'Release' }).slice(1, 3), ['-O2', '-DNDEBUG']);
         assert.deepEqual(compilerArgs({ optimization: 'O3', compilerFlags: ['-I', dir] }).slice(1, 4), ['-O3', '-I', dir]);
+        // Documented for deep recursion with MinGW: one item, passed through unchanged.
+        assert.equal(compilerArgs({ compilerFlags: ['-Wl,--stack,268435456'] })[2], '-Wl,--stack,268435456');
         for (const flag of ['-o', '-c', '-M', '-E', '-std=c++17', '-O2', '@options', '-I']) {
             assert.throws(() => compilerArgs({ compilerFlags: [flag] }));
         }
