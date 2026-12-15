@@ -10,7 +10,7 @@ Use with browser extension 1.3.0. Update both together: this version rejects imp
 
 ### Changed
 
-- **Submit no longer clicks Submit for you.** Companion fills the task, language and code, and you click **Submit** on AtCoder within 5 minutes. It never completes a CAPTCHA. A submission made after the task, language or code was changed is not tracked.
+- **Submit waits for verification instead of getting stuck.** Forms without a check are submitted at once. If AtCoder shows a check, Companion waits up to 5 minutes for you to complete it, then submits; it never completes the check itself. **Cancel tracking** before that point stops the submission. A form whose task, language or code was changed is not submitted, and a hand-sent edited submission is not tracked.
 - The Custom build preset now defaults to `-O2`.
 - Imported tasks use AtCoder's time limit. Your override still wins, and clearing it returns to the imported limit.
 - Reimporting a task refreshes samples you have not edited. Edited cases are kept, including a deliberately empty list.
@@ -27,7 +27,7 @@ Use with browser extension 1.3.0. Update both together: this version rejects imp
 ### Fixed
 
 - A `git:` diff view of the solution could be saved or submitted instead of the file. Paths are case-insensitive only on Windows.
-- Closing the AtCoder tab before clicking Submit no longer locks Submit for 5 minutes.
+- Closing the AtCoder tab before the submission is sent no longer locks Submit for 5 minutes.
 - A run whose program left a child process holding stdout never finished after a time limit or Stop.
 - Samples were missed on older task pages that place the heading just before its section.
 - Imports larger than 100 KB failed, and import errors were not shown.

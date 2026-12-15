@@ -42,9 +42,21 @@
     let done = false;
     window.addEventListener('pagehide', () => { done = true; }, { once: true });
 
-    // Companion never clicks Submit and never touches a CAPTCHA. It fills the form,
-    // then the user reviews it and clicks Submit on AtCoder.
-    function awaitClick(form, langSelect, readSource) {
+    // AtCoder protects some submit forms with Cloudflare Turnstile. Companion never
+    // solves or skips it: it waits until the page itself has a completed token.
+    function needsVerification(form) {
+        return Boolean(document.querySelector(
+            'script[src*="challenges.cloudflare.com/turnstile"], .cf-turnstile, [name="cf-turnstile-response"]'));
+    }
+    function verified(form) {
+        const field = form.querySelector('[name="cf-turnstile-response"]') ||
+            document.querySelector('[name="cf-turnstile-response"]');
+        return Boolean(field?.value) && !field.disabled;
+    }
+
+    // Fills happen first; then Submit is clicked for the user once the form is ready,
+    // the attempt is still active in VS Code, and nothing on the form has changed.
+    function autoSubmit(submitBtn, form, langSelect, readSource) {
         const taskName = new URL(targetUrl).pathname.split('/').pop();
         const task = form.querySelector('[name="data.TaskScreenName"]');
         const languageId = langSelect?.value;
@@ -53,20 +65,67 @@
             return blocked();
         }
         const normalize = text => text.replace(/\r\n?/g, '\n');
+        const unchanged = () => {
+            try {
+                return task.value === taskName && langSelect.isConnected && langSelect.value === languageId &&
+                    normalize(readSource()) === normalize(code);
+            } catch {
+                return false;
+            }
+        };
+        // 'waiting' for the form, 'asking' VS Code, or 'finished'.
+        let state = 'waiting';
+        let poll;
+        const finish = () => {
+            state = 'finished';
+            clearInterval(poll);
+            document.removeEventListener('companion-click', onClick);
+        };
         // Window capture runs before the page's handlers and the content script's
-        // document listener, while the editor still holds what will be sent.
+        // document listener, while the editor still holds what will be sent. A click by
+        // the user is checked the same way as ours.
         function onSubmit(event) {
             if (event.target !== form) return;
             window.removeEventListener('submit', onSubmit, true);
-            let same = false;
-            try {
-                same = task.value === taskName && langSelect.isConnected && langSelect.value === languageId &&
-                    normalize(readSource()) === normalize(code);
-            } catch { }
-            if (!same) document.dispatchEvent(new Event('companion-mismatch'));
+            if (!unchanged()) document.dispatchEvent(new Event('companion-mismatch'));
+            finish();
+        }
+        const ready = () => !submitBtn.disabled && submitBtn.getAttribute('aria-disabled') !== 'true' &&
+            (!needsVerification(form) || verified(form));
+        function check() {
+            if (state !== 'waiting') return;
+            if (done || !(Date.now() < deadline) || !submitBtn.isConnected) {
+                finish();
+                if (!done) blocked();
+                return;
+            }
+            if (!ready()) return;
+            if (!unchanged()) {
+                finish();
+                return blocked();
+            }
+            // submit_listener.js confirms with VS Code that the attempt was not cancelled.
+            state = 'asking';
+            document.dispatchEvent(new Event('companion-request-click'));
+        }
+        function onClick() {
+            if (state !== 'asking' || done) return;
+            if (!unchanged()) {
+                finish();
+                return blocked();
+            }
+            if (!ready()) {
+                state = 'waiting';
+                return;
+            }
+            finish();
+            submitBtn.click();
         }
         window.addEventListener('submit', onSubmit, true);
+        document.addEventListener('companion-click', onClick);
         document.dispatchEvent(new Event('companion-waiting'));
+        // Let the page's own handlers and the Turnstile widget settle before the first check.
+        poll = setInterval(check, 250);
     }
 
     function tryInject(attempt) {
@@ -186,7 +245,7 @@
                 return;
             }
 
-            awaitClick(form, langSelect, readSource);
+            autoSubmit(submitBtn, form, langSelect, readSource);
         } catch (err) {
             console.log(err);
             blocked(); alert('Injection failed: ' + (err && err.message ? err.message : err));

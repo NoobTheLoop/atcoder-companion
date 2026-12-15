@@ -5,7 +5,7 @@
 <script>
 // Checks web/samples.js against AtCoder's two statement layouts. Open in Chrome, Edge
 // or Brave, or run headless:
-//   msedge --headless=new --virtual-time-budget=20000 --dump-dom file:///.../samples.html
+//   msedge --headless=new --virtual-time-budget=60000 --dump-dom file:///.../samples.html
 const copy = '<span class="btn btn-default btn-sm btn-copy">Copy</span>';
 const words = {
     en: { statement: 'Problem Statement', input: 'Input', output: 'Output', sin: 'Sample Input', sout: 'Sample Output' },
@@ -93,5 +93,6 @@ async function run(html, read = samples => samples.getSamples()) {
         const want = JSON.stringify(ms ?? null);
         document.querySelector('pre').textContent += name + (actual === want ? ' PASS' : ' FAIL ' + actual) + '\n';
     }
+    document.querySelector('pre').textContent += 'DONE\n';
 })().catch(e => document.querySelector('pre').textContent += String(e));
 </script>

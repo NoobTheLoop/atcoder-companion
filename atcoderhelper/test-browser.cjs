@@ -33,7 +33,7 @@ function run(browser, fixture) {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'companion-browser-'));
     try {
         const args = ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-            '--user-data-dir=' + profile, '--virtual-time-budget=30000',
+            '--user-data-dir=' + profile, '--virtual-time-budget=60000',
             '--dump-dom', pathToFileURL(path.join(__dirname, 'src', 'test', fixture)).href];
         if (process.platform === 'linux') {
             // Ubuntu runners restrict the user namespaces Chrome's sandbox needs.
@@ -53,12 +53,15 @@ if (!browser) {
 } else {
     for (const fixture of fixtures) {
         const lines = run(browser, fixture).split(/\r?\n/).filter(Boolean);
-        const failed = lines.filter(line => !line.endsWith(' PASS'));
-        if (!lines.length || failed.length) {
-            console.error(fixture + ' failed:\n' + (failed.join('\n') || '(no results)'));
+        // Each fixture ends with DONE, so a run cut short by the time budget cannot pass.
+        const finished = lines.at(-1) === 'DONE';
+        const cases = finished ? lines.slice(0, -1) : lines;
+        const failed = cases.filter(line => !line.endsWith(' PASS'));
+        if (!finished || !cases.length || failed.length) {
+            console.error(fixture + ' failed:\n' + (failed.join('\n') || '') + (finished ? '' : '\n(did not finish)'));
             process.exitCode = 1;
         } else {
-            console.log(fixture + ': ' + lines.length + ' cases passed');
+            console.log(fixture + ': ' + cases.length + ' cases passed');
         }
     }
 }

@@ -8,7 +8,7 @@ This release covers the VS Code extension **0.1.0** and the browser extension **
 
 | | Before (0.0.21 / 1.2.6) | Now (0.1.0 / 1.3.0) |
 | --- | --- | --- |
-| Clicking Submit on AtCoder | Done automatically once a CAPTCHA token appeared; stuck on forms without one | You click it, within 5 minutes; Companion only fills the form |
+| Clicking Submit on AtCoder | Done automatically once a verification token appeared; stuck on forms without one | Still automatic. Forms without a check are sent at once; if AtCoder shows a check, Companion waits for you to complete it (up to 5 minutes), then sends |
 | Who can call `localhost:10043` | Any website (CORS open to all origins) | Only the browser extension; everything else gets 403 |
 | Stopping a run whose program left a child process | Could hang forever | Finishes about 1 s after the stop |
 | Closing the AtCoder tab without submitting | Submit locked for up to 5 minutes | Submit is freed at once |
@@ -37,8 +37,10 @@ Most of the gains are in reliability and safety rather than raw speed. Where spe
 
 ### Submitting
 
-- **Submit fills the form, and you send it.** Companion selects the task and a C++ language and fills in your code. You review it and click **Submit** on AtCoder within 5 minutes. Companion never clicks Submit and never completes a CAPTCHA.
-- **Edits are detected.** If the task, language or code changes before you click, that submission is not tracked as Companion's. The sidebar asks you to check My Submissions instead.
+- **Submit sends your solution for you.** Companion selects the task and a C++ language, fills in your code and clicks **Submit** on AtCoder. You don't need to click anything in the browser.
+- **Verification is waited for, never skipped.** If AtCoder shows a verification check, the sidebar says so and Companion waits until you complete it (up to 5 minutes), then submits. Companion never completes or bypasses the check itself. Forms without a check are submitted at once; the old version got stuck on them.
+- **Cancel tracking stops a pending submit.** Just before clicking, Companion asks VS Code whether the attempt is still wanted, so pressing **Cancel tracking** while it waits means nothing is sent.
+- **Edits are detected.** If the task, language or code changes on the page before it is sent, Companion doesn't submit it. A submission you send by hand after editing is not tracked as Companion's, and the sidebar asks you to check My Submissions instead.
 - **New: Cancel tracking.** While a submission is pending, a **Cancel tracking** button frees Submit. If a submission may already have been sent, Companion asks you to check My Submissions first. Late updates for a cancelled attempt are ignored.
 - **The right file is submitted.** With the git diff view open, Companion could save and submit the old committed text instead of your file. It now uses only real files on disk. Path case is ignored only on Windows.
 
@@ -80,7 +82,7 @@ Most of the gains are in reliability and safety rather than raw speed. Where spe
 
 1. Install VS Code extension 0.1.0.
 2. Reload the browser extension from the `web/` folder (version 1.3.0), then refresh any open AtCoder pages.
-3. Expect the new submit flow: after you click **Submit** in VS Code, finish by clicking **Submit** on AtCoder yourself.
+3. Expect the same one-click flow: **Submit** in VS Code sends the solution. If AtCoder shows a verification check, complete it in the browser and Companion submits right after.
 4. If you relied on `-O0` for local debugging, choose the **Debug** build preset, or set **Optimization** back to `O0`.
 
 ## Known limitations

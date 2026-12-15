@@ -1,5 +1,5 @@
 (async function () {
-    // Time to review the filled form and click Submit. Keep in sync with src/verdicts.ts.
+    // Time for AtCoder's verification to finish before giving up. Keep in sync with src/verdicts.ts.
     const CLICK_WINDOW_MS = 300000;
     const tracker = globalThis.atcoderVerdicts;
     const token = location.hash.match(/^#companion-([\da-f-]{36})$/)?.[1];
@@ -31,7 +31,7 @@
         void tracker.report(job, status);
     };
     const blocked = () => finish('blocked');
-    // Leaving or closing the page without clicking frees Submit in VS Code. The click
+    // Leaving or closing the page before the submission frees Submit in VS Code. The click
     // itself also navigates away, but by then the attempt is already marked submitted.
     window.addEventListener('pagehide', blocked, { once: true });
     try {
@@ -61,6 +61,20 @@
             if (!submitted) void tracker.report(job, 'waiting');
         }, { once: true });
         document.addEventListener('companion-mismatch', () => { changed = true; });
+        // inject.js asks before clicking Submit for you; VS Code must still want this attempt.
+        document.addEventListener('companion-request-click', async () => {
+            if (submitted) return;
+            const response = await tracker.report(job, 'submitting').catch(() => 'offline');
+            if (submitted) return;
+            if (response === 'ok') return void document.dispatchEvent(new Event('companion-click'));
+            if (response === 'expired') {
+                // Cancelled in VS Code: stop quietly, the attempt is already closed there.
+                submitted = true;
+                clearTimeout(watchdog);
+                return;
+            }
+            blocked();
+        });
         script.dataset.code = data.code;
         script.dataset.url = data.url;
         script.src = chrome.runtime.getURL('inject.js');

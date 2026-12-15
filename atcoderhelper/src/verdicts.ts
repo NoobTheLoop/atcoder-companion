@@ -110,6 +110,10 @@ export class VerdictTracker {
         if (status === 'waiting') {
             return previous.status === 'preparing' && this.publish(token, { ...previous, status });
         }
+        // Asked just before the automatic click, so Cancel tracking can still stop it.
+        if (status === 'submitting') {
+            return ['preparing', 'waiting', 'submitting'].includes(previous.status) && this.publish(token, { ...previous, status });
+        }
         if (status === 'confirming' && !previous.id) {
             if (previous.status !== 'confirming') {
                 this.expireAfter(token, TRACK_WINDOW_MS + SLACK_MS);

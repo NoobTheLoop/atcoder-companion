@@ -374,7 +374,7 @@ export const script = `
     const link = document.getElementById('officialLink');
     const labels = {
         queued: 'Opening browser', preparing: 'Preparing submission',
-        waiting: 'Review the form and click Submit on AtCoder', confirming: 'Confirming submission', WJ: 'Waiting for judge', WR: 'Waiting for rejudge',
+        waiting: 'Waiting for AtCoder. Complete any verification there', submitting: 'Submitting on AtCoder', confirming: 'Confirming submission', WJ: 'Waiting for judge', WR: 'Waiting for rejudge',
         AC: 'Accepted', WA: 'Wrong answer', RE: 'Runtime error', CE: 'Compilation error',
         TLE: 'Time limit exceeded', MLE: 'Memory limit exceeded', OLE: 'Output limit exceeded',
         IE: 'Internal error', CLE: 'Code length exceeded', PE: 'Presentation error',

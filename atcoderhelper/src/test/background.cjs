@@ -103,6 +103,16 @@ test('closed after WJ: retry network failure and ignore newer submissions', asyn
     assert.equal(s.tracker.get(url).id, '101');
 });
 
+test('auto-submit handshake is answered without starting background tracking', async t => {
+    const s = setup(t);
+    assert.equal(await s.report('waiting'), 'ok');
+    assert.equal(await s.report('submitting'), 'ok');
+    assert.equal(s.reads.length, 0);
+    assert.equal(s.tracker.get(url).status, 'submitting');
+    s.tracker.cancel(url);
+    assert.equal(await s.report('submitting'), 'expired');
+});
+
 test('two matching new rows are unconfirmed', async t => {
     const s = setup(t);
     await s.report('confirming');

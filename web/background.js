@@ -25,7 +25,7 @@ async function relayVerdict(base, message) {
         body: JSON.stringify(message), signal: AbortSignal.timeout(6000)
     });
     if (!res.ok) return res.status === 409 ? 'expired' : 'offline';
-    if (status === 'waiting') return 'ok';
+    if (status === 'waiting' || status === 'submitting') return 'ok';
     const pending = status === 'confirming' || /^(WJ|WR|Judging|\d+ \/ \d+)$/.test(status);
     const active = await forwardTracking({ token, url, id, status, sent, before, stop: !pending })
         .catch(() => false);

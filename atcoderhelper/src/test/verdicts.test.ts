@@ -63,6 +63,26 @@ suite('Official verdicts', () => {
         assert.equal(tracker.report({ token, url, status: 'confirming' }), false);
     });
 
+    test('auto-submit is confirmed before the click and refused after Cancel tracking', () => {
+        const first = tracker.begin(url, 'example');
+        tracker.claim(first.token, first.page);
+        assert.ok(tracker.report({ token: first.token, url, status: 'waiting' }));
+        assert.ok(tracker.report({ token: first.token, url, status: 'submitting' }));
+        assert.equal(tracker.get(url)?.status, 'submitting');
+        assert.equal(tracker.get(url)?.pending, true);
+        assert.ok(tracker.report({ token: first.token, url, status: 'submitting' }), 'asked again after the form changed state');
+        assert.ok(tracker.report({ token: first.token, url, status: 'confirming' }));
+        assert.equal(tracker.report({ token: first.token, url, status: 'submitting' }), false, 'never after confirmation');
+        tracker.stop(first.token, 'timeout');
+
+        const second = tracker.begin(url, 'example');
+        tracker.claim(second.token, second.page);
+        tracker.report({ token: second.token, url, status: 'waiting' });
+        assert.ok((tracker as any).cancel(url));
+        assert.equal(tracker.report({ token: second.token, url, status: 'submitting' }), false);
+        assert.equal(tracker.get(url)?.status, 'cancelled');
+    });
+
     test('cancelling frees Submit and rejects late reports for that token', () => {
         const t = tracker as any;
         const first = tracker.begin(url, 'example');
