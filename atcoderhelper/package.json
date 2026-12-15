@@ -2,7 +2,7 @@
   "name": "atcoderhelper",
   "displayName": "atcoder-helper",
   "description": "Import AtCoder tasks, run C++ solutions against samples and stress tests, and track your submission verdicts in VS Code.",
-  "version": "0.0.21",
+  "version": "0.1.0",
   "engines": {
     "vscode": "^1.120.0"
   },
@@ -202,7 +202,10 @@
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src",
-    "test": "vscode-test"
+    "test": "vscode-test",
+    "test:unit": "mocha --ui tdd \"out/test/*.test.js\" --exclude \"out/test/extension.test.js\"",
+    "test:browser": "node test-browser.cjs",
+    "check": "npm run compile && npm run lint && node test-verdicts.cjs && node --test src/test/background.cjs && npm run test:unit && npm run test:browser"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",

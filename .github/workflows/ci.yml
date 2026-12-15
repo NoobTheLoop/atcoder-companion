@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: atcoderhelper
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: atcoderhelper/package-lock.json
+
+      # Both runner images ship g++ (MinGW-w64 on Windows) and Chrome.
+      - name: Show toolchain
+        run: |
+          g++ --version
+          node --version
+
+      - run: npm ci
+
+      # Compile, lint, contract tests, unit and build tests, and the browser fixtures.
+      - run: npm run check

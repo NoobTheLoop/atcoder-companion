@@ -4,8 +4,8 @@ Import an AtCoder problem into VS Code, run its samples against your C++ solutio
 
 | Component | Version | Role |
 | --- | --- | --- |
-| [VS Code extension](atcoderhelper/) | 0.0.21 | Manages solutions, test cases, timers, local builds and submission history |
-| [Browser extension](web/) | 1.2.6 | Imports tasks, fills the submission form and tracks judging in the background |
+| [VS Code extension](atcoderhelper/) | 0.1.0 | Manages solutions, test cases, timers, local builds and submission history |
+| [Browser extension](web/) | 1.3.0 | Imports tasks, fills the submission form and tracks judging in the background |
 
 [Install](#installation) · [First problem](#solve-your-first-problem) · [Local tests](#local-testing) · [Stress testing](#stress-testing-against-brute-force) · [Submissions](#submit-and-track-a-verdict) · [Troubleshooting](#troubleshooting) · [Development](#development)
 
@@ -22,7 +22,7 @@ cd atcoder-companion
 
 ### 2. Install the VS Code extension
 
-If you already have `atcoderhelper-0.0.21.vsix`, use **Extensions → … → Install from VSIX…** in VS Code and select that file.
+If you already have `atcoderhelper-0.1.0.vsix`, use **Extensions → … → Install from VSIX…** in VS Code and select that file.
 
 If the package is missing or older than the version in [package.json](atcoderhelper/package.json), build it from the project root with Node.js 22 and npm.
 
@@ -30,7 +30,7 @@ If the package is missing or older than the version in [package.json](atcoderhel
 cd atcoderhelper
 npm ci
 npx @vscode/vsce package --allow-missing-repository --skip-license
-code --install-extension ./atcoderhelper-0.0.21.vsix
+code --install-extension ./atcoderhelper-0.1.0.vsix
 cd ..
 ```
 
@@ -185,7 +185,7 @@ Tracking starts with new submissions made through Companion. Use **My submission
 | The sidebar is missing | Open the Command Palette and run **AtCoder Companion: Open Testcases Sidebar**. |
 | The compiler cannot be found | Run **AtCoder Companion: Choose C++ Compiler** and select a GCC-compatible executable. |
 | Submit is disabled | Select a uniquely linked solution and check whether that task already has a pending submission. To give up on a pending one, click **Cancel tracking**. If you may already have clicked Submit on AtCoder, check **My Submissions** first. |
-| The form is waiting | Check the default browser profile, AtCoder sign-in and any requested verification. |
+| The sidebar says to click Submit on AtCoder | Companion has filled the form. Review it, complete any requested verification, and click **Submit** on AtCoder yourself within 5 minutes. |
 | A submission number is visible but the verdict is stale | Click the number in VS Code to open the official detail page. Reload it if it was already open during an extension update. The page can refresh the latest unfinished record for that task. |
 | Result unconfirmed with no submission number | Check **My Submissions** on AtCoder before retrying. A form click alone does not prove that AtCoder received the code. |
 
@@ -195,14 +195,23 @@ Exiting the browser, restarting VS Code or reloading the extension can interrupt
 
 The [VS Code entry point](atcoderhelper/src/extension.ts) runs a [local HTTP server](atcoderhelper/src/server.ts) on `localhost:10043`. It answers only requests from a `chrome-extension://` origin addressed to `localhost:10043`. Web pages never call it. The [browser worker](web/background.js) sends task imports and submission updates to it. The [background reader](web/tracking.js) uses the same [result parser](web/verdict.js) as the visible tab.
 
-Run these checks from `atcoderhelper/` after `npm ci`. The local build tests require `g++`. These checks use fixtures and do not submit solutions.
+Run every check from `atcoderhelper/` after `npm ci`. The local build tests require `g++`, and the browser fixtures need Chrome, Edge or Chromium (set `CHROME_PATH` to choose one). These checks use fixtures and do not submit solutions. [CI](.github/workflows/ci.yml) runs the same command on Ubuntu and Windows.
+
+```sh
+npm run check
+```
+
+It runs these steps, which you can also run one at a time:
 
 ```sh
 npm run compile
 npm run lint
 node test-verdicts.cjs
 node --test src/test/background.cjs
-node node_modules/mocha/bin/mocha.js --ui tdd "out/test/*.test.js" --exclude "out/test/extension.test.js"
+npm run test:unit      # mocha: unit, build, extension and panel tests with a stubbed vscode module
+npm run test:browser   # headless browser: sample parsing and the submit form
 ```
+
+The extension and panel tests use [a small stand-in for the `vscode` module](atcoderhelper/src/test/vscodeStub.ts) and start the local server on port 10943, so they do not disturb a running VS Code.
 
 Open [samples.html](atcoderhelper/src/test/samples.html) to check sample parsing for both AtCoder statement layouts in English and Japanese. Open [submit-form.html](atcoderhelper/src/test/submit-form.html) locally in Brave, Chrome or Edge to check that the form is filled, never submitted automatically, and that edits before a manual click are detected. For interactive development, open `atcoderhelper/` in VS Code and press **F5** to launch an Extension Development Host. Close other Companion workspaces first to free the local port.

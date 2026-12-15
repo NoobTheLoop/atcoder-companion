@@ -13,3 +13,4 @@ vsc-extension-quickstart.md
 .cph/**
 out/test/**
 test-verdicts.cjs
+test-browser.cjs

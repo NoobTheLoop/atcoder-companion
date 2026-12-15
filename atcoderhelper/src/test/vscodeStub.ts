@@ -49,6 +49,8 @@ export const vscode: any = {
 export const settings: Record<string, unknown> = {};
 /** Commands registered since the last reset, by id. */
 export const commands = new Map<string, (...args: any[]) => any>();
+/** Webview view providers registered since the last reset, by view id. */
+export const views = new Map<string, any>();
 /** Status bar items created since the last reset. */
 export const statusItems: FakeStatusItem[] = [];
 /** Messages shown since the last reset, as "error: text", "warning: text" or "info: text". */
@@ -59,6 +61,7 @@ export function resetVscode() {
         delete settings[key];
     }
     commands.clear();
+    views.clear();
     vscode.env = { openExternal: async () => true };
     statusItems.length = 0;
     messages.length = 0;
@@ -89,7 +92,10 @@ export function resetVscode() {
             statusItems.push(item);
             return item;
         },
-        registerWebviewViewProvider: disposable,
+        registerWebviewViewProvider: (id: string, provider: unknown) => {
+            views.set(id, provider);
+            return { dispose: () => views.delete(id) };
+        },
         onDidChangeActiveTextEditor: disposable,
         onDidChangeWindowState: disposable
     };

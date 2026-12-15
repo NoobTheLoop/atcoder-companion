@@ -1,4 +1,4 @@
-import { commands, messages, resetVscode, statusItems, vscode } from './vscodeStub';
+import { commands, fakeDocument, fakeView, messages, resetVscode, statusItems, views, vscode } from './vscodeStub';
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
@@ -95,7 +95,7 @@ function blockPort() {
 
 const sample = (input: string, output: string) => ({ input, output });
 
-suite('Local server', function () {
+suite('Extension activation and local server', function () {
     this.timeout(10000);
     let app: ReturnType<typeof start>;
     setup(async () => {
@@ -104,6 +104,49 @@ suite('Local server', function () {
         await waitFor(listening, 'the server listens');
     });
     teardown(() => app.stop());
+
+    test('activation registers every contributed command, the sidebar and the server status', async () => {
+        const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8'));
+        for (const { command } of manifest.contributes.commands) {
+            assert.ok(commands.has(command), command + ' is registered');
+        }
+        assert.ok(views.has(manifest.contributes.views['atcoderhelper-sidebar'][0].id));
+        await waitFor(() => statusItems.some(i => /listening/i.test(String(i.tooltip))), 'the status bar shows the server');
+    });
+
+    test('submit opens AtCoder and hands the code to the browser extension exactly once', async () => {
+        assert.equal((await send('POST', '/', { body: { url: task, title: 'A - Demo', samples: [] } })).status, 200);
+        const file = path.join(app.dir, 'ABC 350 A.cpp');
+        fs.writeFileSync(file, 'int main() { return 0; }\n');
+        vscode.workspace.openTextDocument = async (fsPath: string) =>
+            fakeDocument('file', fsPath, fs.readFileSync(fsPath, 'utf8'));
+        const opened: string[] = [];
+        vscode.env.openExternal = async (uri: any) => { opened.push(uri.toString()); return true; };
+
+        const view = fakeView();
+        views.get('atcoderhelper.testcasesView').resolveWebviewView(view.view);
+        const revision = view.view.webview.html.match(/data-revision="(\d+)"/)?.[1];
+        assert.ok(revision, 'the sidebar renders a revision');
+        await view.send({ type: 'submit', revision, problemUrl: task });
+        assert.deepEqual(view.posted.filter(m => m.type === 'submit_error'), []);
+        assert.equal(opened.length, 1);
+        const page = opened[0];
+        assert.match(page, /^https:\/\/atcoder\.jp\/contests\/abc350\/submit\?taskScreenName=abc350_a#companion-[\da-f-]{36}$/);
+        const token = page.split('#companion-')[1];
+
+        assert.deepEqual((await send('POST', '/claim', { body: { token, url: page.replace('abc350_a', 'abc350_b') } })).body,
+            { type: 'none' }, 'another page gets nothing');
+        const claim = await send('POST', '/claim', { body: { token, url: page } });
+        assert.equal(claim.headers['cache-control'], 'no-store');
+        assert.deepEqual(claim.body, { type: 'submit', code: 'int main() { return 0; }\n', url: task });
+        assert.deepEqual((await send('POST', '/claim', { body: { token, url: page } })).body, { type: 'none' });
+
+        assert.equal((await send('POST', '/verdict', { body: { token, url: task, status: 'waiting' } })).status, 204);
+        assert.equal(view.posted.filter(m => m.type === 'verdict').at(-1)?.verdict.status, 'waiting');
+        await view.send({ type: 'submit', revision, problemUrl: task });
+        assert.equal(opened.length, 1, 'a second submit is refused while one is pending');
+        assert.match(view.posted.filter(m => m.type === 'submit_error').at(-1)?.error, /Already tracking/);
+    });
 
     test('only the browser extension, through localhost, may call it', async () => {
         assert.equal((await send('GET', '/')).status, 200);
