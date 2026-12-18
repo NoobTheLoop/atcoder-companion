@@ -11,6 +11,7 @@ export interface CompilerSettings {
     cppStandard?: string;
     optimization?: string;
     buildPreset?: string;
+    onlineJudge?: boolean;
     compilerFlags?: string[];
     diagnostics?: (file: string, text: string) => void;
 }
@@ -21,6 +22,7 @@ export function compilerSettings(config: WorkspaceConfiguration): CompilerSettin
         cppStandard: config.get<string>('cppStandard'),
         optimization: config.get<string>('optimization'),
         buildPreset: config.get<string>('buildPreset'),
+        onlineJudge: config.get<boolean>('onlineJudge', false),
         compilerFlags: config.get<string[]>('compilerFlags')
     };
 }
@@ -54,5 +56,7 @@ export function compilerArgs(settings: CompilerSettings = {}) {
         throw new Error('Missing value after ' + extras[extras.length - 1]);
     }
     const mode = buildPreset === 'Custom' ? ['-' + optimization] : presets[buildPreset as keyof typeof presets].split(' ');
-    return ['-std=' + cppStandard, ...mode, ...extras, '-MMD', '-MF', '-', '-MT', 'solution'];
+    // GCC processes -D and -U in order. Override Debug and custom macros only in judge mode.
+    const judgeFlags = settings.onlineJudge ? ['-ULOCAL', '-UONLINE_JUDGE', '-DONLINE_JUDGE'] : [];
+    return ['-std=' + cppStandard, ...mode, ...extras, ...judgeFlags, '-MMD', '-MF', '-', '-MT', 'solution'];
 }

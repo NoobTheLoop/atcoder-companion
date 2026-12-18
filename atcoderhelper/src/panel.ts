@@ -96,6 +96,16 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
     private revision = 0;
     private _hasProblem = false;
 
+    private get onlineJudge() {
+        return vscode.workspace.getConfiguration('atcoderhelper').get<boolean>('onlineJudge', false);
+    }
+
+    public refreshOnlineJudge() {
+        void this._view?.webview.postMessage({
+            type: 'online_judge', revision: String(this.revision), enabled: this.onlineJudge
+        });
+    }
+
     private get defaultTimeLimit() {
         return resolveLimit(undefined, vscode.workspace.getConfiguration('atcoderhelper').get('timeLimitMs'));
     }
@@ -219,6 +229,21 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
                     }
                 }
                 tracking.cancel();
+                return;
+            }
+
+            if (message.type === 'set_online_judge' && typeof message.enabled === 'boolean') {
+                try {
+                    const config = vscode.workspace.getConfiguration('atcoderhelper');
+                    const target = config.inspect('onlineJudge')?.workspaceValue !== undefined
+                        ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+                    await config.update('onlineJudge', message.enabled, target);
+                } catch (err) {
+                    void vscode.window.showErrorMessage('Could not save Online Judge mode. ' + (err as Error).message);
+                } finally {
+                    // A failed or unchanged write may not fire onDidChangeConfiguration.
+                    reply({ type: 'online_judge', enabled: this.onlineJudge, settled: true });
+                }
                 return;
             }
 
@@ -473,6 +498,7 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
             title,
             url,
             subtitle: this._meta.subtitle,
+            onlineJudge: this.onlineJudge,
             timeLimitMs: this.timeLimit,
             revision: ++this.revision,
             hasProblem: this._hasProblem

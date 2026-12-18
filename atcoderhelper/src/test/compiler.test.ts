@@ -37,6 +37,7 @@ suite('Compiler configuration', function () {
     test('defaults to O2 and offers GNU standards, matching the settings', async () => {
         const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8'));
         const props = manifest.contributes.configuration.properties;
+        assert.equal(props['atcoderhelper.onlineJudge'].default, false);
         assert.equal(props['atcoderhelper.optimization'].default, 'O2');
         assert.match(props['atcoderhelper.optimization'].description, /default/i);
         assert.deepEqual(props['atcoderhelper.cppStandard'].enum,
@@ -79,6 +80,32 @@ suite('Compiler configuration', function () {
         assert.equal((await run({ optimization: 'O2', compilerFlags: ['-DVALUE=45'] })).output, '201703 45');
     });
 
+    test('Online Judge switches macro branches and caches only matching builds', async () => {
+        fs.writeFileSync(source, [
+            '#include <cstdio>',
+            'int main() {',
+            '#ifdef LOCAL',
+            'printf("local ");',
+            '#endif',
+            '#ifndef ONLINE_JUDGE',
+            'puts("debug");',
+            '#else',
+            'puts("judge");',
+            '#endif',
+            '}'
+        ].join('\n'));
+        const normal = { buildPreset: 'Debug', compilerFlags: ['-UONLINE_JUDGE'] };
+        const judge = { ...normal, onlineJudge: true };
+        assert.equal((await run(normal)).output, 'local debug');
+        const enabled = await run(judge);
+        assert.equal(enabled.cached, false);
+        assert.equal(enabled.output, 'judge');
+        assert.equal((await run(judge)).cached, true);
+        const restored = await run(normal);
+        assert.equal(restored.cached, false);
+        assert.equal(restored.output, 'local debug');
+    });
+
     test('reports warnings and refuses to run stale output after compiler errors', async () => {
         let warnings = '';
         const result = await run({ compilerFlags: ['-Wall', '-Wextra'], diagnostics: (_, text) => { warnings += text; } });
@@ -100,5 +127,18 @@ suite('Compiler configuration', function () {
         const result = await stressTest({ generator, reference, solution: source, count: 2, seed: 1 },
             { compiler: { compilerFlags: ['-DVALUE=15'] } }, () => {});
         assert.equal(result.status, 'passed');
+    });
+
+    test('Online Judge affects only the solution during stress tests', async () => {
+        const generator = path.join(dir, 'generator.cpp');
+        const reference = path.join(dir, 'brute.cpp');
+        const program = '#include <cstdio>\nint main(){puts("42");}';
+        for (const file of [generator, reference]) {
+            fs.writeFileSync(file, '#if defined(ONLINE_JUDGE) || !defined(LOCAL)\n#error helper flags\n#endif\n' + program);
+        }
+        fs.writeFileSync(source, '#if !defined(ONLINE_JUDGE) || defined(LOCAL)\n#error solution flags\n#endif\n' + program);
+        const result = await stressTest({ generator, reference, solution: source, count: 1, seed: 1 },
+            { compiler: { onlineJudge: true, compilerFlags: ['-DLOCAL'] } }, () => {});
+        assert.equal(result.status, 'passed', result.debug);
     });
 });

@@ -141,6 +141,12 @@
           "default": "Custom",
           "description": "Local build mode for solutions, generators and references. The C++ standard and additional flags apply to every preset."
         },
+        "atcoderhelper.onlineJudge": {
+          "order": 4.5,
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Define `ONLINE_JUDGE` and undefine `LOCAL` for local C++ solution builds, including stress tests. The sidebar switch changes this setting. Generators, references and AtCoder submissions are unaffected."
+        },
         "atcoderhelper.cppStandard": {
           "order": 5,
           "type": "string",

@@ -16,6 +16,14 @@ export const script = `
     const toggleAllBtn = document.getElementById('toggleAllBtn');
     const openProblemBtn = document.getElementById('openProblemBtn');
     const limitBtn = document.getElementById('limitBtn');
+    const onlineJudgeBtn = document.getElementById('onlineJudgeBtn');
+    let savingJudge = false;
+    onlineJudgeBtn.addEventListener('click', () => {
+        if (savingJudge) return;
+        savingJudge = true;
+        updateSummary();
+        send({ type: 'set_online_judge', enabled: onlineJudgeBtn.getAttribute('aria-checked') !== 'true' });
+    });
     const contestClock = document.getElementById('contestClock');
     contestClock.addEventListener('click', () => send({ type: 'timer_menu' }));
     let timeLimitMs = Number(limitBtn.dataset.ms);
@@ -79,7 +87,10 @@ export const script = `
         let openCount = 0;
         segments.replaceChildren();
         const busy = stressRunning || batching || pendingRuns.size > 0;
-        stressControls(busy);
+        const runDisabled = busy || savingJudge;
+        stressControls(runDisabled);
+        onlineJudgeBtn.disabled = busy;
+        onlineJudgeBtn.setAttribute('aria-busy', String(savingJudge));
 
         cards.forEach((card) => {
             const status = card.getAttribute('data-status') || 'waiting';
@@ -87,7 +98,7 @@ export const script = `
             segment.dataset.status = status;
             segments.appendChild(segment);
             card.querySelector('.case-toggle').setAttribute('aria-expanded', String(card.classList.contains('open')));
-            card.querySelector('.btn-run-case').disabled = busy;
+            card.querySelector('.btn-run-case').disabled = runDisabled;
             card.querySelector('.btn-delete-case').disabled = status === 'running';
             if (status === 'ac') {
                 ac++;
@@ -122,7 +133,7 @@ export const script = `
         toggleAllBtn.classList.toggle('expanded', expanded);
         document.getElementById('tools').hidden = !cards.length;
         limitBtn.disabled = busy;
-        runAllBtn.disabled = stopping || (!busy && !cards.length);
+        runAllBtn.disabled = savingJudge || stopping || (!busy && !cards.length);
         runAllBtn.classList.toggle('stop', busy);
         runAllBtn.title = busy ? 'Stop execution (Ctrl+Alt+.)' : 'Run all test cases';
         runAllBtn.innerHTML = stopping ? SPINNER_ICON + '<span>Stopping...</span>'
@@ -528,6 +539,13 @@ export const script = `
             renderHistory();
             return;
         }
+        if (message.type === 'online_judge') {
+            if (message.settled) savingJudge = false;
+            onlineJudgeBtn.setAttribute('aria-checked', String(message.enabled));
+            onlineJudgeBtn.querySelector('span').textContent = message.enabled ? 'On' : 'Off';
+            updateSummary();
+            return;
+        }
         if (message.type === 'limit') {
             if (timeLimitMs !== message.timeLimitMs) {
                 timeLimitMs = message.timeLimitMs;
@@ -695,7 +713,7 @@ export const script = `
         }
 
         const runBtn = target.closest('.btn-run-case');
-        if (runBtn) {
+        if (runBtn && !runBtn.disabled) {
             e.stopPropagation();
             const card = runBtn.closest('.card');
             const idx = card ? Number(card.getAttribute('data-index')) : NaN;

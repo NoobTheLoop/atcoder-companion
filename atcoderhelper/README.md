@@ -11,6 +11,8 @@ Import AtCoder samples, run C++ solutions locally, and follow official verdicts 
 ## Daily use
 
 - Choose **Run All** or run one case. Use `std::cerr` for debug output and **Ctrl+Alt+.** to stop a local run.
+- Turn on **Online Judge** below **Run All** to compile your solution with `ONLINE_JUDGE` defined and `LOCAL` undefined. This skips code guarded by `#ifndef ONLINE_JUDGE`, including local file redirection. The switch also applies to your solution during stress tests. Generators, references and submissions stay unchanged.
+- The switch is off by default and syncs with `atcoderhelper.onlineJudge` in VS Code Settings. Turning it off restores your normal preset and custom flags. Remove any manual `-DONLINE_JUDGE` flag if you want the switch to control the macro.
 - Switch between linked C++ files to restore saved cases. Use the **Testcases** gear to configure a starter template, compiler flags and local limits.
 - Choose **AtCoder Companion: Contest Timer** to start a practice countdown. Click the browser icon on a contest overview to follow the official schedule.
 - Expand **Stress test** to compare your solution with a brute-force reference using generated inputs.

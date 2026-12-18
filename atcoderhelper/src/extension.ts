@@ -138,6 +138,9 @@ export function activate(
             if (event.affectsConfiguration('atcoderhelper.timeLimitMs')) {
                 testcaseSidebar.refreshLimit();
             }
+            if (event.affectsConfiguration('atcoderhelper.onlineJudge')) {
+                testcaseSidebar.refreshOnlineJudge();
+            }
         }),
         vscode.window.onDidChangeActiveTextEditor(followEditor),
         vscode.window.registerWebviewViewProvider(

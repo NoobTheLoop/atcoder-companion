@@ -1,4 +1,4 @@
-import { fakeDocument, fakeView, resetVscode, settings, vscode } from './vscodeStub';
+import { fakeDocument, fakeView, messages, resetVscode, settings, vscode } from './vscodeStub';
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { TestcaseSidebarProvider } from '../panel';
 import { StressPanel } from '../stressPanel';
 import { findFileDocument } from '../documents';
+import { compilerSettings } from '../compiler';
 
 const url = 'https://atcoder.jp/contests/abc001/tasks/abc001_a';
 
@@ -28,6 +29,47 @@ async function submitWith(documents: any[], cppPath: string) {
     await view.send({ type: 'submit', revision: String((provider as any).revision), problemUrl: url });
     return { submitted, posted: view.posted };
 }
+
+suite('Online Judge switch', () => {
+    setup(resetVscode);
+
+    function openPanel() {
+        const provider = new TestcaseSidebarProvider();
+        const view = fakeView();
+        provider.resolveWebviewView(view.view);
+        const revision = view.view.webview.html.match(/data-revision="(\d+)"/)[1];
+        const toggle = (enabled: boolean) => view.send({ type: 'set_online_judge', revision, problemUrl: '', enabled });
+        return { provider, view, toggle };
+    }
+
+    test('persists the compiler setting, restores the switch and follows Settings edits', async () => {
+        const first = openPanel();
+        assert.match(first.view.view.webview.html, /role="switch" aria-checked="false"/);
+        await first.toggle(true);
+        assert.equal(compilerSettings(vscode.workspace.getConfiguration()).onlineJudge, true);
+        assert.equal(first.view.posted.at(-1).enabled, true);
+        const next = openPanel();
+        assert.match(next.view.view.webview.html, /role="switch" aria-checked="true"/);
+        settings.onlineJudge = false;
+        next.provider.refreshOnlineJudge();
+        assert.equal(next.view.posted.at(-1).enabled, false);
+    });
+
+    test('ignores stale views and restores the current state after a settings error', async () => {
+        const { provider, view, toggle } = openPanel();
+        const config = vscode.workspace.getConfiguration();
+        vscode.workspace.getConfiguration = () => ({
+            ...config, update: async () => { throw new Error('read only'); }
+        });
+        await toggle(true);
+        assert.match(messages[0], /read only/);
+        assert.equal(view.posted.at(-1).enabled, false);
+        assert.equal(view.posted.at(-1).settled, true);
+        provider.showProblem([], { title: 'Another file' }, false);
+        await toggle(true);
+        assert.equal(messages.length, 1);
+    });
+});
 
 suite('Linked source documents', () => {
     setup(resetVscode);
