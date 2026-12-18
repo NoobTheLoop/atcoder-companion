@@ -2,7 +2,7 @@
   "name": "atcoderhelper",
   "displayName": "atcoder-helper",
   "description": "Import AtCoder tasks, run C++ solutions against samples and stress tests, and track your submission verdicts in VS Code.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "engines": {
     "vscode": "^1.120.0"
   },

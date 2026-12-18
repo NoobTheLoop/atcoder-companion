@@ -4,6 +4,12 @@ All notable changes to the "atcoderhelper" extension will be documented in this 
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.1.1] - 2026-12-19
+
+### Added
+
+- The Online Judge switch below Run All defines `ONLINE_JUDGE` and undefines `LOCAL` for local C++ solutions, including stress tests. VS Code remembers the setting across restarts.
+
 ## [0.1.0] - 2026-12-16
 
 Use with browser extension 1.3.0. Update both together: this version rejects imports from older browser extensions.

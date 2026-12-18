@@ -15,7 +15,7 @@
 
 ### 2. Install the VS Code extension
 
-If you have `atcoderhelper-0.1.0.vsix`, open **VS Code → Extensions → … → Install from VSIX…** and select the file.
+[Download atcoderhelper-0.1.1.vsix](https://github.com/NoobTheLoop/atcoder-companion/releases/download/v0.1.1/atcoderhelper-0.1.1.vsix), open **VS Code → Extensions → … → Install from VSIX…** and select the file.
 
 If the package is missing or older, open a terminal in the extracted project folder and run these commands to install the dependencies and build it.
 

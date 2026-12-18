@@ -5,7 +5,7 @@ Import AtCoder samples, run C++ solutions locally, and follow official verdicts 
 ## Setup
 
 1. Open a solutions folder in VS Code 1.120.0 or newer. Install a GCC-compatible compiler and ensure `g++` is on PATH, or run **AtCoder Companion: Choose C++ Compiler**.
-2. Get the [project](https://github.com/NoobTheLoop/atcoder-companion) and locate its `web/` folder. In Brave or Chrome, open `brave://extensions` or `chrome://extensions`, enable **Developer mode**, and choose **Load unpacked**. Select `web/` and pin AtCoder Companion. Use browser extension **1.3.0** with VS Code extension **0.1.0**. Update both together: older browser extensions cannot import into this version.
+2. Get the [project](https://github.com/NoobTheLoop/atcoder-companion) and locate its `web/` folder. In Brave or Chrome, open `brave://extensions` or `chrome://extensions`, enable **Developer mode**, and choose **Load unpacked**. Select `web/` and pin AtCoder Companion. Use browser extension **1.3.0** with VS Code extension **0.1.1**. Update both together: older browser extensions cannot import into this version.
 3. Sign in to [AtCoder](https://atcoder.jp/) in your default browser. Open a task and click the toolbar icon. The linked C++ file and sample cases open in VS Code.
 
 ## Daily use
