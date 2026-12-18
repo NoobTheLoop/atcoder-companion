@@ -45,6 +45,7 @@ export function validateStress(config: StressConfig) {
 export async function stressTest(config: StressConfig, options: RunOptions,
     progress: (passed: number, seed: number, stage: string) => void): Promise<StressResult> {
     validateStress(config);
+    const helperCompiler = { ...options.compiler, onlineJudge: false };
     const stages = [
         ['Generator', config.generator],
         ['Brute force', config.reference],
@@ -60,7 +61,8 @@ export async function stressTest(config: StressConfig, options: RunOptions,
             }
             progress(passed, seed, stage);
             const result: any = await runCpp(path.dirname(file), input ?? String(seed) + '\n', file, {
-                ...options, preserveWhitespace: stage === 'Generator'
+                ...options, preserveWhitespace: stage === 'Generator',
+                compiler: stage === 'Solution' ? options.compiler : helperCompiler
             });
             if (result.type === 'cancelled' || options.signal?.aborted) {
                 return { status: 'cancelled', passed, seed };

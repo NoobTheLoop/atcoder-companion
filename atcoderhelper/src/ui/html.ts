@@ -9,6 +9,7 @@ export interface HtmlMeta {
     hasProblem?: boolean;
     revision?: number;
     timeLimitMs?: number;
+    onlineJudge?: boolean;
 }
 
 function escapeHtml(value: unknown): string {
@@ -150,6 +151,16 @@ export function getHtml(
                     <span>Submit</span>
                 </button>
             </div>
+
+            <button type="button" id="onlineJudgeBtn" role="switch" aria-checked="${meta?.onlineJudge === true}"
+                title="Compile your solution locally with -DONLINE_JUDGE and without LOCAL. Does not submit code.">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>
+                </svg>
+                Online Judge
+                <span aria-hidden="true">${meta?.onlineJudge ? 'On' : 'Off'}</span>
+                <i aria-hidden="true"></i>
+            </button>
 
             <section id="official" aria-label="AtCoder submission" hidden>
                 <div class="official-heading">
