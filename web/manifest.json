@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Universal CPH",
   "short_name": "UniversalCPH",
-  "version": "1.7.2",
+  "version": "1.7.3",
   "description": "Import AtCoder, Codeforces, CodeChef and CSES problems into VS Code, submit solutions and follow verdicts.",
   "permissions": [
     "activeTab",

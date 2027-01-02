@@ -1,5 +1,11 @@
 # Universal CPH changelog
 
+## 0.5.3
+
+- Import Codeforces Gym problems directly from the problemset. Both links to a Gym problem now open the same solution file and saved test cases.
+- Verdict tracking now recognizes Gym problemset links and keeps Gym submissions separate from regular contests.
+- To enable the fix, extract browser companion 1.7.3 into your existing folder, click **Reload** in Brave or Chrome, and refresh open Codeforces tabs.
+
 ## 0.5.2
 
 - LoopToAC is now **Universal CPH** in VS Code and in the browser companion. Look for **Universal CPH** in the Command Palette, Settings and browser toolbar.

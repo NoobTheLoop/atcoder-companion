@@ -3,7 +3,7 @@
   "publisher": "noobtheloop",
   "displayName": "Universal CPH",
   "description": "Import AtCoder, Codeforces, CodeChef and CSES problems, test C++ and Python solutions locally, and track live verdicts in VS Code.",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "license": "SEE LICENSE IN LICENSE",
   "icon": "media/looptoac.png",
   "galleryBanner": {

@@ -4,7 +4,7 @@ Bring an **AtCoder**, **Codeforces**, **CodeChef** or **CSES** problem into VS C
 
 *Previously LoopToAC. The extension ID stays `noobtheloop.looptoac`, so your settings, saved cases and submission history carry over.*
 
-**[Download the browser companion from GitHub](https://github.com/NoobTheLoop/LoopToAC/releases/download/v0.5.2/looptoac-web-1.7.2.zip)** · [Setup guide](#get-started) · [Report an issue](https://github.com/NoobTheLoop/LoopToAC/issues)
+**[Download the browser companion from GitHub](https://github.com/NoobTheLoop/LoopToAC/releases/download/v0.5.3/looptoac-web-1.7.3.zip)** · [Setup guide](#get-started) · [Report an issue](https://github.com/NoobTheLoop/LoopToAC/issues)
 
 The browser companion handles imports and submissions. For local testing alone, open a `.cpp` or `.py` file and choose **New case** in Universal CPH.
 
@@ -15,7 +15,7 @@ The browser companion handles imports and submissions. For local testing alone, 
 ## Get started
 
 1. **Open a solutions folder** in desktop VS Code 1.120 or later. Install a GCC-compatible C++ compiler such as `g++`, Python 3, or both.
-2. **Load the browser companion.** Extract the [browser ZIP](https://github.com/NoobTheLoop/LoopToAC/releases/download/v0.5.2/looptoac-web-1.7.2.zip) into a permanent folder. In Brave or Chrome, open `brave://extensions` or `chrome://extensions`, enable **Developer mode**, then choose **Load unpacked**. Select the extracted folder containing `manifest.json`. Pin Universal CPH to the toolbar.
+2. **Load the browser companion.** Extract the [browser ZIP](https://github.com/NoobTheLoop/LoopToAC/releases/download/v0.5.3/looptoac-web-1.7.3.zip) into a permanent folder. In Brave or Chrome, open `brave://extensions` or `chrome://extensions`, enable **Developer mode**, then choose **Load unpacked**. Select the extracted folder containing `manifest.json`. Pin Universal CPH to the toolbar.
 3. **Try [Codeforces 4A · Watermelon](https://codeforces.com/problemset/problem/4/A).** Click the Universal CPH toolbar icon on the problem page. VS Code opens `CF 4 A.cpp` with the sample and time limit in the sidebar. Prefer Python? Select **Python 3** below **Run All** to open `CF 4 A.py`.
 4. **Write your solution and select Run All.** Add a case with input `2` and expected output `NO`. It catches solutions that check only whether the weight is even.
 
