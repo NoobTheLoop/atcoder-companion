@@ -418,12 +418,12 @@ export const script = `
         PARTIAL: 'Partial score', ILE: 'Idleness limit exceeded'
     };
     const notices = {
-        update_browser: 'Update the LoopToAC browser extension to submit Python solutions.',
+        update_browser: 'Update the Universal CPH browser extension to submit Python solutions.',
         unclaimed: 'Check that the browser extension is updated and you are signed in.',
         blocked: site === 'CSES' ? 'Sign in to CSES and check that the task accepts file uploads in your language.'
             : site === 'CodeChef' ? 'Check your CodeChef sign-in, verification, and permission to submit in the editor.'
             : 'Check the ' + site + ' form and your sign-in before trying again.',
-        changed: site === 'CSES' ? 'The CSES form changed or closed before upload. LoopToAC did not send your file.'
+        changed: site === 'CSES' ? 'The CSES form changed or closed before upload. Universal CPH did not send your file.'
             : 'The task, language or code was changed before Submit, so it was not tracked. Check My Submissions.',
         unknown: site === 'CSES' ? 'Check your CSES results before trying again.' : 'Check My Submissions before trying again.',
         cancelled: 'Tracking cancelled. Check My Submissions before submitting again.',
@@ -495,7 +495,7 @@ export const script = `
         historyEmpty.hidden = rows.length > 0;
         historyEmpty.textContent = scope.length ? 'No submissions in this period.' : submissions.length
             ? 'No submissions for this problem yet.'
-            : 'Submissions made with LoopToAC will appear here once the judge assigns an ID.';
+            : 'Submissions made with Universal CPH will appear here once the judge assigns an ID.';
         const focus = document.activeElement?.dataset.submission;
         dateFormat ??= new Intl.DateTimeFormat(undefined, {
             month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'

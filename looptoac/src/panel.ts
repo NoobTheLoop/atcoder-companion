@@ -536,7 +536,7 @@ export class TestcaseSidebarProvider implements vscode.WebviewViewProvider {
         if (!this._view) {
             return;
         }
-        const title = this._meta.title?.trim() || (this._hasProblem ? 'Testcases' : 'LoopToAC');
+        const title = this._meta.title?.trim() || (this._hasProblem ? 'Testcases' : 'Universal CPH');
         const url = this._meta.url?.trim() || '';
         this.historyDetails = false;
         this.workspaceHistory = false;

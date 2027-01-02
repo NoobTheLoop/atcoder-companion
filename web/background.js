@@ -58,7 +58,7 @@ async function sendToVSCode(base, endpoint, body) {
         const data = await res.json().catch(() => ({}));
         return { ok: false, error: typeof data.error === 'string' ? data.error : 'VS Code rejected the request (' + res.status + ').' };
     } catch {
-        return { ok: false, error: 'Could not reach VS Code. Open a folder in VS Code with LoopToAC installed, then try again.' };
+        return { ok: false, error: 'Could not reach VS Code. Open a folder in VS Code with Universal CPH installed, then try again.' };
     }
 }
 

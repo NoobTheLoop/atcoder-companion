@@ -84,11 +84,11 @@ suite('Sidebar updates', () => {
     });
 });
 
-suite('LoopToAC preferences', () => {
+suite('Universal CPH preferences', () => {
     setup(resetVscode);
     teardown(resetVscode);
 
-    test('respects explicit LoopToAC values and keeps legacy machine settings out of workspaces', async () => {
+    test('respects explicit looptoac settings and keeps legacy machine settings out of workspaces', async () => {
         const old = new Map<string, unknown>([
             ['onlineJudge', { workspaceValue: true }],
             ['pythonPath', { workspaceValue: 'workspace-python', globalValue: 'user-python' }],

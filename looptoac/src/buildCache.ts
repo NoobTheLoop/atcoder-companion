@@ -62,7 +62,7 @@ export async function clearBuildCache() {
         // New runs get a fresh directory. Let existing runs release their binaries first.
         await Promise.all(queues.values());
         await fs.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-            .catch(error => console.warn('LoopToAC could not remove its temporary build directory', error));
+            .catch(error => console.warn('Universal CPH could not remove its temporary build directory', error));
     }
 }
 
@@ -155,7 +155,7 @@ async function findCompiler(configured: string, flags: string[]) {
             return { file, id };
         }
     }
-    throw new Error('Compiler not found: ' + command + '. Check Compiler Path in LoopToAC settings.');
+    throw new Error('Compiler not found: ' + command + '. Check Compiler Path in Universal CPH settings.');
 }
 
 // Windows refuses to replace an executable while it is open, for example while antivirus

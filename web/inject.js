@@ -60,7 +60,7 @@
     let done = false;
     window.addEventListener('pagehide', () => { done = true; }, { once: true });
 
-    // AtCoder protects some submit forms with Cloudflare Turnstile. LoopToAC never
+    // AtCoder protects some submit forms with Cloudflare Turnstile. Universal CPH never
     // solves or skips it: it waits until the page itself has a completed token.
     function needsVerification(form) {
         return Boolean(document.querySelector(

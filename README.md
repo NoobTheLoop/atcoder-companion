@@ -1,4 +1,6 @@
-# LoopToAC — Your CP Companion
+# Universal CPH
+
+Universal CPH was previously called LoopToAC. Update the [existing VS Code extension](https://marketplace.visualstudio.com/items?itemName=noobtheloop.looptoac) to keep your settings, test cases and submission history.
 
 ## Requirements
 
@@ -11,7 +13,7 @@
 
 ### 1. Download the project
 
-Download and extract the [latest LoopToAC source ZIP](https://github.com/NoobTheLoop/LoopToAC/archive/refs/heads/main.zip). It contains the VS Code extension in `looptoac` and the browser extension in `web`. Keep the `web` folder on your computer.
+Download and extract the [latest Universal CPH source ZIP](https://github.com/NoobTheLoop/LoopToAC/archive/refs/heads/main.zip). It contains the VS Code extension in `looptoac` and the browser extension in `web`. Keep the `web` folder on your computer.
 
 Check [GitHub Releases](https://github.com/NoobTheLoop/LoopToAC/releases) for prebuilt packages. To build from the latest source, follow the steps below.
 
@@ -34,12 +36,12 @@ In **VS Code → Extensions → … → Install from VSIX…**, select the downl
 1. Open `brave://extensions` or `chrome://extensions` in your default browser.
 2. Enable **Developer mode** and click **Load unpacked**.
 3. Select the extracted `web` folder containing `manifest.json`. If you updated the folder already loaded, click **Reload**. Allow site access for the judges you use.
-4. Pin **LoopToAC** to the toolbar and sign in to [AtCoder](https://atcoder.jp/), [Codeforces](https://codeforces.com/), [CodeChef](https://www.codechef.com/) or [CSES](https://cses.fi/login) in your default browser.
+4. Pin **Universal CPH** to the toolbar and sign in to [AtCoder](https://atcoder.jp/), [Codeforces](https://codeforces.com/), [CodeChef](https://www.codechef.com/) or [CSES](https://cses.fi/login) in your default browser.
 
 ### 4. Configure your language
 
-**Python 3** — Check `python --version` on Windows or `python3 --version` on macOS and Linux. Select **Python 3** in **LoopToAC → Default Language** in VS Code Settings. For a virtual environment, set **Python Path** to its interpreter executable. If Windows uses the Python launcher, set **Python Path** to `py`.
+**Python 3** — Check `python --version` on Windows or `python3 --version` on macOS and Linux. Select **Python 3** in **Universal CPH → Default Language** in VS Code Settings. For a virtual environment, set **Python Path** to its interpreter executable. If Windows uses the Python launcher, set **Python Path** to `py`.
 
 **C++ (default)**
 
-Run `g++ --version` in a terminal. If the command is unavailable, install a GCC-compatible compiler such as MinGW-w64 on Windows. In VS Code, press **Ctrl+Shift+P**, run **LoopToAC: Choose C++ Compiler**, and select the compiler executable.
+Run `g++ --version` in a terminal. If the command is unavailable, install a GCC-compatible compiler such as MinGW-w64 on Windows. In VS Code, press **Ctrl+Shift+P**, run **Universal CPH: Choose C++ Compiler**, and select the compiler executable.

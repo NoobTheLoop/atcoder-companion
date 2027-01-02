@@ -7,7 +7,7 @@ export function settingChanged(event: vscode.ConfigurationChangeEvent, key: stri
     return event.affectsConfiguration('looptoac.' + key) || event.affectsConfiguration(previousSection + '.' + key);
 }
 
-// Read old preferences without rewriting the user's settings.json. All edits use LoopToAC.
+// Read old preferences without rewriting the user's settings.json. All edits use the existing looptoac section.
 export function configuration() {
     const current = vscode.workspace.getConfiguration('looptoac');
     const previous = vscode.workspace.getConfiguration(previousSection);

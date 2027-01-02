@@ -29,7 +29,7 @@ export async function runSolution(file: string, input: string, options: RunOptio
     const source = path.resolve(file);
     const python = languageOf(source) === 'python';
     const launchErrorText = (error: Error) => python
-        ? 'Cannot start Python 3. Check LoopToAC: Python Path. ' + error.message
+        ? 'Cannot start Python 3. Check Universal CPH: Python Path. ' + error.message
         : error.message;
     const safeInput = typeof input === 'string' ? input : '';
     const timeLimitMs = resolveLimit(options.timeLimitMs);

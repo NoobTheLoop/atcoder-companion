@@ -32,7 +32,7 @@ export function activate(
 ) {
 
     console.log(
-        'LoopToAC active'
+        'Universal CPH active'
     );
 
     const timer = new ContestTimer(context.workspaceState, value => testcaseSidebar.updateTimer(value));
@@ -54,7 +54,7 @@ export function activate(
     historyStore = history;
     testcaseSidebar.history = history;
     testcaseSidebar.stressState = context.workspaceState;
-    const diagnostics = vscode.window.createOutputChannel('LoopToAC C++');
+    const diagnostics = vscode.window.createOutputChannel('Universal CPH C++');
     context.subscriptions.push(diagnostics);
     testcaseSidebar.compilerDiagnostics = (file, text) => {
         diagnostics.appendLine('Build warnings for ' + file);
@@ -247,7 +247,7 @@ export function activate(
                 const target = config.inspect('buildPreset')?.workspaceValue !== undefined
                     ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
                 await config.update('buildPreset', chosen.label, target);
-                void vscode.window.showInformationMessage('LoopToAC build preset: ' + chosen.label);
+                void vscode.window.showInformationMessage('Universal CPH build preset: ' + chosen.label);
             }
         }),
         vscode.commands.registerCommand('looptoac.chooseCompiler', async () => {
@@ -350,11 +350,11 @@ export function activate(
     function showState(state: ServerState) {
         serverState = state;
         if (state === 'listening') {
-            status.text = (updates.available ? '$(cloud-download)' : '$(plug)') + ' LoopToAC';
-            status.tooltip = 'LoopToAC is listening on ' + address + ' for the browser extension.\n' + updates.tooltip;
+            status.text = (updates.available ? '$(cloud-download)' : '$(plug)') + ' Universal CPH';
+            status.tooltip = 'Universal CPH is listening on ' + address + ' for the browser extension.\n' + updates.tooltip;
             status.command = checkUpdates;
         } else {
-            status.text = '$(debug-disconnect) LoopToAC';
+            status.text = '$(debug-disconnect) Universal CPH';
             status.tooltip = 'Another VS Code window is using ' + address + ', so imports go there. '
                 + 'This window takes over when that one closes.';
             status.command = undefined;
@@ -382,7 +382,7 @@ export function activate(
         (req,res)=>{
 
             res.send(
-                'LoopToAC running'
+                'Universal CPH running'
             );
         }
     );

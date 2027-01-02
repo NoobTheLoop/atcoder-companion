@@ -1,9 +1,9 @@
 {
   "name": "looptoac",
   "publisher": "noobtheloop",
-  "displayName": "LoopToAC — Your CP Companion",
+  "displayName": "Universal CPH",
   "description": "Import AtCoder, Codeforces, CodeChef and CSES problems, test C++ and Python solutions locally, and track live verdicts in VS Code.",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "license": "SEE LICENSE IN LICENSE",
   "icon": "media/looptoac.png",
   "galleryBanner": {
@@ -32,6 +32,8 @@
   ],
   "keywords": [
     "competitive programming",
+    "cph",
+    "looptoac",
     "AtCoder",
     "Codeforces",
     "CodeChef",
@@ -51,7 +53,7 @@
       "activitybar": [
         {
           "id": "looptoac-sidebar",
-          "title": "LoopToAC",
+          "title": "Universal CPH",
           "icon": "media/icon.svg"
         }
       ]
@@ -129,75 +131,75 @@
     "commands": [
       {
         "command": "looptoac.contestTimer",
-        "category": "LoopToAC",
+        "category": "Universal CPH",
         "title": "Contest Timer",
         "icon": "$(clock)"
       },
       {
         "command": "looptoac.selectBuildPreset",
-        "category": "LoopToAC",
+        "category": "Universal CPH",
         "title": "Select Build Preset"
       },
       {
         "command": "looptoac.chooseCompiler",
-        "category": "LoopToAC",
+        "category": "Universal CPH",
         "title": "Choose C++ Compiler"
       },
       {
         "command": "looptoac.stopExecution",
-        "category": "LoopToAC",
+        "category": "Universal CPH",
         "title": "Stop Execution",
         "enablement": "looptoac.running"
       },
       {
         "command": "looptoac.clearBuildCache",
-        "category": "LoopToAC",
+        "category": "Universal CPH",
         "title": "Clear Build Cache"
       },
       {
         "command": "looptoac.openSettings",
-        "category": "LoopToAC",
+        "category": "Universal CPH",
         "title": "Open Extension Settings",
         "icon": "$(gear)"
       },
       {
         "command": "looptoac.checkBrowserUpdates",
-        "category": "LoopToAC",
+        "category": "Universal CPH",
         "title": "Check for Browser Extension Updates"
       },
       {
         "command": "looptoac.resetSamples",
-        "category": "LoopToAC",
+        "category": "Universal CPH",
         "title": "Reset Imported Samples"
       },
       {
         "command": "looptoac.openTestcases",
-        "category": "LoopToAC",
+        "category": "Universal CPH",
         "title": "Open Testcases Sidebar"
       },
       {
         "command": "looptoac.chooseCppTemplate",
-        "category": "LoopToAC",
+        "category": "Universal CPH",
         "title": "Choose C++ Template"
       },
       {
         "command": "looptoac.editCppTemplate",
-        "category": "LoopToAC",
+        "category": "Universal CPH",
         "title": "Edit C++ Template"
       },
       {
         "command": "looptoac.choosePythonTemplate",
-        "category": "LoopToAC",
+        "category": "Universal CPH",
         "title": "Choose Python Template"
       },
       {
         "command": "looptoac.editPythonTemplate",
-        "category": "LoopToAC",
+        "category": "Universal CPH",
         "title": "Edit Python Template"
       }
     ],
     "configuration": {
-      "title": "LoopToAC",
+      "title": "Universal CPH",
       "properties": {
         "looptoac.autoCheckBrowserUpdates": {
           "type": "boolean",
@@ -260,7 +262,7 @@
           "order": 7,
           "scope": "machine",
           "default": "g++",
-          "description": "GCC-compatible C++ compiler name on PATH or absolute executable path without quotes. Use LoopToAC: Choose C++ Compiler to browse."
+          "description": "GCC-compatible C++ compiler name on PATH or absolute executable path without quotes. Use Universal CPH: Choose C++ Compiler to browse."
         },
         "looptoac.compilerFlags": {
           "type": "array",
@@ -268,7 +270,7 @@
           "order": 8,
           "scope": "machine",
           "default": [],
-          "markdownDescription": "Additional arguments for local C++ builds. Add one item per argument, for example `-Wall`, `-Wextra` or `-DLOCAL`. Use separate items for `-I` and its directory. On Windows with MinGW, add `-Wl,--stack,268435456` for a 256 MiB stack if deep recursion crashes. Warnings appear in **Output → LoopToAC C++**."
+          "markdownDescription": "Additional arguments for local C++ builds. Add one item per argument, for example `-Wall`, `-Wextra` or `-DLOCAL`. Use separate items for `-I` and its directory. On Windows with MinGW, add `-Wl,--stack,268435456` for a 256 MiB stack if deep recursion crashes. Warnings appear in **Output → Universal CPH C++**."
         },
         "looptoac.cppTemplatePath": {
           "type": "string",

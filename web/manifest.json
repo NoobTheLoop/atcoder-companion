@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "LoopToAC — Your CP Companion",
-  "short_name": "LoopToAC",
-  "version": "1.7.1",
+  "name": "Universal CPH",
+  "short_name": "UniversalCPH",
+  "version": "1.7.2",
   "description": "Import AtCoder, Codeforces, CodeChef and CSES problems into VS Code, submit solutions and follow verdicts.",
   "permissions": [
     "activeTab",
@@ -79,7 +79,7 @@
       "32": "image/pixel-cat-32.png",
       "48": "image/pixel-cat-48.png"
     },
-    "default_title": "LoopToAC — Import from AtCoder, Codeforces, CodeChef or CSES"
+    "default_title": "Universal CPH — Import from AtCoder, Codeforces, CodeChef or CSES"
   },
   "web_accessible_resources": [
     {

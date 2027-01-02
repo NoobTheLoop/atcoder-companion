@@ -7,7 +7,7 @@
         await tracker.follow();
         return;
     }
-    // A submission before LoopToAC has filled the form is not ours.
+    // A submission before Universal CPH has filled the form is not ours.
     let interrupted = false;
     const interrupt = () => { interrupted = true; };
     document.addEventListener('submit', interrupt, true);

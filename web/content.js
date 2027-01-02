@@ -44,7 +44,7 @@
                 const result = await chrome.runtime.sendMessage({ type: 'companionImport', ...cses.problem(document) });
                 if (!result?.ok) throw new Error(result?.error || 'Reload the browser extension.');
             } catch (error) {
-                alert('LoopToAC: ' + error.message);
+                alert('Universal CPH: ' + error.message);
             }
             return;
         }
@@ -61,7 +61,7 @@
                 const result = await chrome.runtime.sendMessage(message);
                 if (!result?.ok) throw new Error(result?.error || 'Reload the browser extension.');
             } catch (error) {
-                alert('LoopToAC: ' + error.message);
+                alert('Universal CPH: ' + error.message);
             }
             return;
         }
@@ -75,7 +75,7 @@
                 const result = await chrome.runtime.sendMessage(message);
                 if (!result?.ok) throw new Error(result?.error || 'Reload the browser extension.');
             } catch (error) {
-                alert('LoopToAC: ' + error.message);
+                alert('Universal CPH: ' + error.message);
             }
             return;
         }
@@ -102,10 +102,10 @@
             };
             const result = await chrome.runtime.sendMessage(message);
             if (!result?.ok) {
-                alert('LoopToAC: ' + (result?.error || 'Reload the browser extension and try again.'));
+                alert('Universal CPH: ' + (result?.error || 'Reload the browser extension and try again.'));
             }
         } catch (err) {
-            alert('LoopToAC could not send this page to VS Code. Reload the browser extension and try again.');
+            alert('Universal CPH could not send this page to VS Code. Reload the browser extension and try again.');
             console.log('FAILED TO SEND PROBLEM', err);
         }
     }

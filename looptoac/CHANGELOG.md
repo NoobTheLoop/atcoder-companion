@@ -1,4 +1,9 @@
-# LoopToAC changelog
+# Universal CPH changelog
+
+## 0.5.2
+
+- LoopToAC is now **Universal CPH** in VS Code and in the browser companion. Look for **Universal CPH** in the Command Palette, Settings and browser toolbar.
+- The VS Code extension ID, settings keys and saved data stay the same. Extract browser companion 1.7.2 into your existing folder and click **Reload** to see the new name.
 
 ## 0.5.1
 

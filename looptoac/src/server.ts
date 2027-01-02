@@ -14,7 +14,7 @@ const extensionOrigin = /^chrome-extension:\/\/[a-p]{32}$/;
  */
 export function guard(req: Request, res: Response, next: NextFunction) {
     if (req.headers.host !== 'localhost:' + serverConfig.port || !extensionOrigin.test(req.headers.origin ?? '')) {
-        res.status(403).json({ error: 'Only the LoopToAC browser extension can use this server.' });
+        res.status(403).json({ error: 'Only the Universal CPH browser extension can use this server.' });
         return;
     }
     next();

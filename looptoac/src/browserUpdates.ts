@@ -45,7 +45,7 @@ export function browserRelease(data: unknown): Release | undefined {
 
 async function latestRelease() {
     const response = await fetch('https://api.github.com/repos/' + repo + '/releases/latest', {
-        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'LoopToAC' },
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Universal-CPH' },
         redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(5000)
     });
     if (response.ok) { return browserRelease(await response.json()); }
@@ -92,7 +92,7 @@ export class BrowserUpdates {
         // A manual check can join an automatic request and still receive a result.
         this.manual ||= manual;
         this.pending ??= this.refresh().catch(err => {
-            console.warn('LoopToAC browser update check failed', err);
+            console.warn('Universal CPH browser update check failed', err);
         }).finally(() => {
             this.pending = undefined;
             this.manual = false;
@@ -112,7 +112,7 @@ export class BrowserUpdates {
         }
         if (this.disposed || (!this.manual && !this.enabled)) { return; }
         // Don't hold up the next check while a notification sits in the notification center.
-        void this.notify(this.manual).catch(err => console.warn('Could not display the LoopToAC browser update', err));
+        void this.notify(this.manual).catch(err => console.warn('Could not display the Universal CPH browser update', err));
     }
 
     private async notify(manual: boolean) {
@@ -132,13 +132,13 @@ export class BrowserUpdates {
         if (!manual && ((!update && !legacy) || this.state.get(notifiedKey) === version)) { return; }
         if (current && !update) {
             await vscode.window.showInformationMessage(current === version
-                ? 'LoopToAC browser companion ' + current + ' is up to date.'
+                ? 'Universal CPH browser companion ' + current + ' is up to date.'
                 : 'Browser companion ' + current + ' is newer than the GitHub release (' + version + ').');
             return;
         }
         if (update || legacy) { await this.state.update(notifiedKey, version); }
         if (this.disposed || this.reported !== current) { return; }
-        const message = update ? 'LoopToAC browser update available (' + current + ' → ' + version + ').'
+        const message = update ? 'Universal CPH browser update available (' + current + ' → ' + version + ').'
             : (current === undefined ? 'Import a problem to detect your browser version.' : 'Your companion did not report its version.')
                 + ' Latest browser release on GitHub is ' + version + '.';
         const choice = await vscode.window.showInformationMessage(message +
@@ -156,7 +156,7 @@ export class BrowserUpdates {
         try {
             if (await vscode.env.openExternal(vscode.Uri.parse(url))) { return; }
         } catch { /* Give the user the same link if no browser is configured. */ }
-        void vscode.window.showWarningMessage('Could not open GitHub. Visit ' + releases + ' to update LoopToAC.');
+        void vscode.window.showWarningMessage('Could not open GitHub. Visit ' + releases + ' to update Universal CPH.');
     }
 
     dispose() { this.disposed = true; }

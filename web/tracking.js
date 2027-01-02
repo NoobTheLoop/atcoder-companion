@@ -49,7 +49,7 @@ async function publish(job, status, row = {}) {
         signal: AbortSignal.timeout(6000)
     });
     if (response.status === 409) return false;
-    if (!response.ok) throw new Error('LoopToAC unavailable');
+    if (!response.ok) throw new Error('Universal CPH unavailable');
     return true;
 }
 
