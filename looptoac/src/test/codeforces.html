@@ -67,6 +67,11 @@ async function submit(language, mode) {
 (async () => {
     const archive = cf.page('https://codeforces.com/problemset/problem/4/a?locale=en');
     check('contest and archive agree', archive.task === cf.page(url).task && archive.task === '/contest/4/problem/A');
+    const gym = cf.page('https://codeforces.com/problemset/gymProblem/742725/H');
+    check('Gym archive and direct links agree', gym?.task === '/gym/742725/problem/H' &&
+        gym.task === cf.page('https://codeforces.com/gym/742725/problem/H').task);
+    check('reject malformed Gym archive links', !cf.page('https://codeforces.com/problemset/gymProblem/0/H') &&
+        !cf.page('https://codeforces.com/problemset/gymProblem/742725/H/extra'));
     check('reject lookalike', !cf.page('https://codeforces.com.example/contest/4/problem/A'));
     const statement = parse('<div id="sidebar"><a href="/contest/41">Other</a>' +
         '<a href="/contest/4?locale=en"> Codeforces Beta Round 4 (Div. 2 Only) </a></div>' +
@@ -116,6 +121,9 @@ async function submit(language, mode) {
     const final = tracker.readDetail(detail, '/contest/4', '123');
     check('static detail page recovers a verdict', final?.status === 'AC' && final.language === 'python' &&
         final.time === '31 ms' && final.memory === '0 KB');
+    detail.querySelector('a').setAttribute('href', '/problemset/gymProblem/742725/H');
+    check('Gym verdict rows belong only to the Gym', tracker.readDetail(detail, '/gym/742725', '123')?.task === '/gym/742725/problem/H' &&
+        !tracker.readDetail(detail, '/contest/742725', '123'));
     await submit('cpp', 'normal');
     await submit('cpp', 'relative');
     await submit('python', 'normal');

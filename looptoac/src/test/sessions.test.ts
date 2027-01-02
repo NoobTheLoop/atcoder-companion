@@ -1,5 +1,6 @@
 import * as assert from 'node:assert/strict';
 import { resolveLimit } from '../timeLimit';
+import { taskInfo } from '../platform';
 import { problemName, SessionStore } from '../sessions';
 
 const url = 'https://atcoder.jp/contests/demo/tasks/demo_a';
@@ -22,6 +23,22 @@ function workspace() {
 }
 
 suite('Contest problem names', () => {
+    test('Gym archive imports reuse the direct solution and Gym submission links', () => {
+        const archive = 'https://codeforces.com/problemset/gymProblem/742725/h/?locale=en#examples';
+        const gym = 'https://codeforces.com/gym/742725';
+        const task = taskInfo(archive);
+        assert.equal(task?.url, gym + '/problem/H');
+        assert.equal(task?.submit, gym + '/submit');
+        assert.equal(task?.mine, gym + '/my');
+        assert.equal(task?.detail('123'), gym + '/submission/123');
+        const store = new SessionStore(workspace(), fail);
+        const name = problemName(archive, 'H. The FIB Mole');
+        assert.equal(name, 'CF Gym 742725 H');
+        store.open(archive, 'H. The FIB Mole', name + '.cpp', original);
+        assert.equal(store.get(gym + '/problem/H')?.filename, 'CF Gym 742725 H.cpp');
+        assert.equal(store.get('https://codeforces.com/contest/742725/problem/H'), undefined);
+    });
+
     test('Codeforces aliases share a file while Gym and group problems stay separate', () => {
         const contest = 'https://codeforces.com/contest/1234/problem/A1';
         const archive = 'https://codeforces.com/problemset/problem/1234/a1/?locale=en';

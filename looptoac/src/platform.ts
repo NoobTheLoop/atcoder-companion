@@ -50,7 +50,9 @@ export function taskInfo(raw: string) {
     }
 
     // Codeforces lists the same task in the archive and in the round.
-    const path = url.replace(/^(https:\/\/codeforces\.com)\/problemset\/problem\/([1-9]\d*)\//, '$1/contest/$2/problem/');
+    const path = url
+        .replace(/^(https:\/\/codeforces\.com)\/problemset\/problem\/([1-9]\d*)\//, '$1/contest/$2/problem/')
+        .replace(/^(https:\/\/codeforces\.com)\/problemset\/gymProblem\/([1-9]\d*)\//, '$1/gym/$2/problem/');
     const cf = /^(.*)\/problem\/([a-zA-Z][a-zA-Z0-9]{0,9})$/.exec(path);
     const contest = cf && codeforcesContest(cf[1]);
     if (!cf || !contest) {
