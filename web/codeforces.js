@@ -5,6 +5,7 @@ globalThis.companionCodeforces = (() => {
         if (typeof url !== 'string' || !url.startsWith(origin + '/')) return;
         const path = url.slice(origin.length).split(/[?#]/, 1)[0].replace(/\/$/, '')
             .replace(/^\/problemset\/problem\/([1-9]\d*)\//, '/contest/$1/problem/')
+            .replace(/^\/problemset\/gymProblem\/([1-9]\d*)\//, '/gym/$1/problem/')
             .replace(/^\/problemset\/submission\/([1-9]\d*)\//, '/contest/$1/submission/');
         const match = /^(\/(?:contest|gym|group\/[a-zA-Z0-9]+\/contest)\/([1-9]\d{0,9}))(?:\/(problem\/([A-Za-z][A-Za-z0-9]{0,9})|submission\/(\d{1,16})|submit|my|problems))?$/.exec(path);
         if (!match) return;
@@ -75,7 +76,7 @@ globalThis.companionCodeforces = (() => {
         for (const row of doc.querySelectorAll(selector)) {
             const id = row.getAttribute('data-submission-id') || (text(row.cells[0]) === detailId ? detailId : '');
             if (!/^\d{1,16}$/.test(id) || (detailId && id !== detailId) || (pinnedId && id !== pinnedId)) continue;
-            const link = row.querySelector('a[href*="/problem/"]');
+            const link = row.querySelector('a[href*="/problem/"], a[href*="/problemset/gymProblem/"]');
             if (!link) continue;
             const info = page(new URL(link.getAttribute('href'), origin + contest + '/').href);
             if (!info?.task || info.contest !== contest) continue;

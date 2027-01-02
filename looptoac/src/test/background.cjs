@@ -241,6 +241,16 @@ test('Codeforces imports derive the canonical task and public schedule from the 
     assert.equal(b.calls.length, 3);
 });
 
+test('Codeforces Gym archive links import into the matching Gym without a regular contest lookup', async () => {
+    const b = importBridge();
+    const message = { type: 'companionImport', title: 'H. The FIB Mole', samples: [], timeLimitMs: 1000 };
+    const url = 'https://codeforces.com/problemset/gymProblem/742725/H';
+    assert.deepEqual(await b.send(message, { url }), { ok: true });
+    assert.deepEqual(b.calls, [{ address: 'http://localhost:10043/', body: {
+        url: 'https://codeforces.com/gym/742725/problem/H', title: message.title, samples: [], timeLimitMs: 1000
+    } }]);
+});
+
 test('Codeforces imports work without a schedule', async () => {
     const b = importBridge(address => {
         if (address.startsWith('https:')) {throw new Error('API unavailable');}
